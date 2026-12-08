@@ -248,6 +248,30 @@ export default function App() {
     [parameters, mapResult.slices.length]
   );
 
+  const handleClearChi2Scan = useCallback(() => {
+    chi2ScanWorkerRef.current?.terminate();
+    chi2ScanWorkerRef.current = null;
+    chi2ScanRequestIdRef.current += 1;
+    setIsScanning(false);
+    setScanProgress(null);
+    setScanResult(null);
+    setScanError(null);
+  }, []);
+
+  useEffect(() => {
+    handleClearChi2Scan();
+  }, [
+    handleClearChi2Scan,
+    selectedModel,
+    resolvedMapDataset,
+    rebinFactor,
+    useFitRange,
+    fitMinSeconds,
+    fitMaxSeconds,
+    uncertaintyFloor,
+    incompleteBinPolicy,
+  ]);
+
   const handleModeChange = useCallback((nextMode: AnalysisMode) => {
     if (chi2ScanWorkerRef.current) {
       chi2ScanWorkerRef.current.postMessage({
@@ -299,6 +323,7 @@ export default function App() {
   );
 
   const handleModelChange = useCallback((nextModelId: string) => {
+    handleClearChi2Scan();
     const nextModel = ModelRegistry.getModel(nextModelId);
     setModelId(nextModelId);
     setParameters(ParameterManager.createInitialState(nextModel));
@@ -310,7 +335,7 @@ export default function App() {
       drainStyle: prev.drainStyle,
       showErrorBars: prev.showErrorBars,
     }));
-  }, []);
+  }, [handleClearChi2Scan]);
 
   const handleParameterChange = useCallback(
     (name: string, patch: Partial<ParameterState>) => {
@@ -447,6 +472,7 @@ export default function App() {
     setScanProgress(null);
     setScanResult(null);
     setScanError(null);
+    setActiveTab('chi2-scan');
 
     try {
       const worker = new Worker(
@@ -530,6 +556,7 @@ export default function App() {
           uncertaintyFloor,
           binWidthSeconds
         );
+        handleClearChi2Scan();
         setDataset(parsed);
         setDataError(null);
         setFitMinSeconds(parsed.xMin);
@@ -545,7 +572,7 @@ export default function App() {
         e.target.value = '';
       }
     },
-    [uncertaintyFloor, binWidthSeconds, binWidthValue, binWidthUnit]
+    [uncertaintyFloor, binWidthSeconds, binWidthValue, binWidthUnit, handleClearChi2Scan]
   );
 
   const handleLoadMapFiles = useCallback(
@@ -558,6 +585,7 @@ export default function App() {
           uncertaintyFloor,
           binWidthSeconds
         );
+        handleClearChi2Scan();
         setMapDataset(parsedMap);
         setMapOptions((prev) => ({ ...prev, selectedSliceIndex: 0 }));
         setDataError(null);
@@ -574,7 +602,7 @@ export default function App() {
         e.target.value = '';
       }
     },
-    [uncertaintyFloor, binWidthSeconds]
+    [uncertaintyFloor, binWidthSeconds, handleClearChi2Scan]
   );
 
   const exportContext: ExportContext = useMemo(
@@ -656,6 +684,7 @@ export default function App() {
           ModelRegistry.listModels(),
           modelId
         );
+        if (loaded.modelId !== modelId) handleClearChi2Scan();
         if (loaded.mode) handleModeChange(loaded.mode);
         setModelId(loaded.modelId);
         if (loaded.unit) setUnit(loaded.unit);
@@ -689,7 +718,7 @@ export default function App() {
         e.target.value = '';
       }
     },
-    [handleModeChange, modelId]
+    [handleModeChange, handleClearChi2Scan, modelId]
   );
 
   const handleExportResults = useCallback(() => {
@@ -697,6 +726,7 @@ export default function App() {
   }, []);
 
   const handleResetDummyData = useCallback(() => {
+    handleClearChi2Scan();
     const dummy = DataManager.createDummyDataset(uncertaintyFloor);
     const dummyMap = DataManager.createDummyMapDataset(uncertaintyFloor);
     setDataset(dummy);
@@ -720,7 +750,7 @@ export default function App() {
     });
     setDataError(null);
     setFitStatusMessage('Restored default example_decay.txt and map datasets.');
-  }, [models, uncertaintyFloor]);
+  }, [handleClearChi2Scan, models, uncertaintyFloor]);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#e8eef5] text-slate-900">
@@ -805,6 +835,8 @@ export default function App() {
           fitMin={fitMinSeconds}
           fitMax={fitMaxSeconds}
           viewOptions={viewOptions}
+          scanResult={scanResult}
+          onClearScan={handleClearChi2Scan}
         />
 
         <RightPanel

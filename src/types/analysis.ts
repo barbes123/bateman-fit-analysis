@@ -176,7 +176,8 @@ export type CenterTabId =
   | 'correlation'
   | 'map-3d'
   | 'slice-fit'
-  | 'parameter-map';
+  | 'parameter-map'
+  | 'chi2-scan';
 
 export type DrainPlotStyle = 'markers' | 'step';
 
@@ -265,6 +266,8 @@ export interface Chi2ScanResult {
   completedEvaluations: number;
   status: 'complete' | 'cancelled';
 }
+
+export type Chi2ScanMetric = 'chi2' | 'deltaChi2';
 
 export interface Chi2ScanProgress {
   completedEvaluations: number;

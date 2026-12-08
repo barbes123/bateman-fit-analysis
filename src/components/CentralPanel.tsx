@@ -1,6 +1,8 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AnalysisMode,
+  Chi2ScanMetric,
+  Chi2ScanResult,
   CenterTabId,
   FitResult,
   MapDataset,
@@ -11,7 +13,14 @@ import {
   RebinnedHistogram,
   TimeUnitId,
 } from '../types/analysis';
-import { computeResiduals, PlotManager } from '../modules/PlotManager';
+import {
+  buildChi2Scan1DFigure,
+  buildChi2Scan2DFigure,
+  buildChi2Scan3DFigure,
+  computeResiduals,
+  getChi2ScanConfidenceIntervals,
+  PlotManager,
+} from '../modules/PlotManager';
 import { UnitManager } from '../modules/UnitManager';
 import { PlotlyChart } from './PlotlyChart';
 
@@ -32,6 +41,8 @@ interface CentralPanelProps {
   fitMin: number;
   fitMax: number;
   viewOptions: PlotVisibilityOptions;
+  scanResult: Chi2ScanResult | null;
+  onClearScan: () => void;
 }
 
 const DRAIN_TABS: { id: CenterTabId; label: string }[] = [
@@ -52,6 +63,7 @@ const MAP_TABS: { id: CenterTabId; label: string }[] = [
   { id: 'map-3d', label: '3D Map' },
   { id: 'slice-fit', label: 'Slice Fit' },
   { id: 'parameter-map', label: 'Yield Profile' },
+  { id: 'chi2-scan', label: 'χ² Scan' },
   { id: 'data', label: 'Data' },
 ];
 
@@ -72,7 +84,12 @@ export const CentralPanel: React.FC<CentralPanelProps> = ({
   fitMin,
   fitMax,
   viewOptions,
+  scanResult,
+  onClearScan,
 }) => {
+  const [scanMetric, setScanMetric] = useState<Chi2ScanMetric>('deltaChi2');
+  const [confidenceSigma, setConfidenceSigma] = useState<1 | 2 | 3>(1);
+  const [genericTablePage, setGenericTablePage] = useState(0);
   const unitSymbol = UnitManager.getSymbol(unit);
 
   const visibleTabs =
@@ -177,6 +194,84 @@ export const CentralPanel: React.FC<CentralPanelProps> = ({
     () => PlotManager.buildParameterMapFigure(mapResult, mapDataset.scanAxisLabel),
     [mapResult, mapDataset.scanAxisLabel]
   );
+
+  const scanSliceIndex = scanResult
+    ? Math.max(0, Math.min(mapOptions.selectedSliceIndex, scanResult.slices.length - 1))
+    : 0;
+  const selectedScanSlice = scanResult?.slices[scanSliceIndex];
+  const scanFigure = useMemo(() => {
+    if (!scanResult) return { data: [], layout: {} };
+    if (scanResult.dimensions === 1) {
+      return buildChi2Scan1DFigure(scanResult, scanSliceIndex, scanMetric, confidenceSigma, unit);
+    }
+    if (scanResult.dimensions === 2) {
+      return buildChi2Scan2DFigure(scanResult, scanSliceIndex, scanMetric, confidenceSigma, unit);
+    }
+    if (scanResult.dimensions === 3) {
+      return buildChi2Scan3DFigure(scanResult, scanSliceIndex, confidenceSigma, unit);
+    }
+    return { data: [], layout: {} };
+  }, [scanResult, scanSliceIndex, scanMetric, confidenceSigma, unit]);
+
+  const selectedConfidenceThreshold = scanResult?.confidenceThresholds.find(
+    (threshold) => threshold.sigma === confidenceSigma
+  );
+  const selectedConfidenceIntervals = scanResult && scanResult.dimensions === 1
+    ? getChi2ScanConfidenceIntervals(scanResult, scanSliceIndex, confidenceSigma)
+    : [];
+  const genericPageSize = 100;
+  const genericPageCount = scanResult
+    ? Math.max(1, Math.ceil(scanResult.totalGridPoints / genericPageSize))
+    : 1;
+  const genericPageIndex = Math.min(genericTablePage, genericPageCount - 1);
+  const genericPageStart = genericPageIndex * genericPageSize;
+  const genericPageEnd = scanResult
+    ? Math.min(genericPageStart + genericPageSize, scanResult.totalGridPoints)
+    : 0;
+  const genericRows = scanResult && selectedScanSlice && scanResult.dimensions > 3
+    ? Array.from({ length: Math.max(0, genericPageEnd - genericPageStart) }, (_, offset) => {
+        const gridIndex = genericPageStart + offset;
+        let remainder = gridIndex;
+        const coordinates = new Array<number>(scanResult.dimensions);
+        for (let dimension = scanResult.dimensions - 1; dimension >= 0; dimension--) {
+          coordinates[dimension] = remainder % scanResult.gridShape[dimension];
+          remainder = Math.floor(remainder / scanResult.gridShape[dimension]);
+        }
+        return {
+          gridIndex,
+          parameterValues: scanResult.axes.map((axis, dimension) => axis.values[coordinates[dimension]]),
+          optimizedValues: Object.fromEntries(
+            Object.entries(selectedScanSlice.optimizedValues ?? {}).map(([name, values]) => [name, values[gridIndex]])
+          ),
+          chi2: selectedScanSlice.chi2[gridIndex],
+          deltaChi2: selectedScanSlice.deltaChi2[gridIndex],
+        };
+      })
+    : [];
+
+  const formatScanCoordinates = (values: Record<string, number> | undefined): string => {
+    if (!values) return '—';
+    return scanResult?.axes
+      .map((axis) => {
+        const value = Number(values[axis.name]);
+        const displayed = axis.kind === 'time' ? UnitManager.fromSeconds(value, unit) : value;
+        const symbol = axis.kind === 'time' ? unitSymbol : axis.unit;
+        return `${axis.label} = ${displayed.toPrecision(6)} ${symbol}`;
+      })
+      .join(' · ') ?? '—';
+  };
+
+  const formatMinimumCoordinates = (minimum: Chi2ScanResult['globalMinimum']): string => {
+    if (!minimum) return '—';
+    const scanned = formatScanCoordinates(minimum.parameterValues);
+    const optimized = Object.entries(minimum.optimizedValues ?? {}).map(([name, value]) => {
+      const parameter = model.parameters.find((entry) => entry.name === name);
+      const displayed = parameter?.kind === 'time' ? UnitManager.fromSeconds(value, unit) : value;
+      const symbol = parameter?.kind === 'time' ? unitSymbol : parameter?.unit ?? '';
+      return `${parameter?.label ?? name} = ${displayed.toPrecision(6)} ${symbol}`;
+    });
+    return [scanned, ...optimized].filter(Boolean).join(' · ');
+  };
 
   const formatTimeClean = (val: number): string => {
     if (val === 0) return '0';
@@ -356,6 +451,169 @@ export const CentralPanel: React.FC<CentralPanelProps> = ({
               data={parameterMapFigure.data}
               layout={parameterMapFigure.layout}
             />
+          </div>
+        )}
+
+        {mode === 'map' && effectiveTab === 'chi2-scan' && (
+          <div className="flex-1 min-h-[520px] flex flex-col gap-2 overflow-auto">
+            {!scanResult ? (
+              <div className="flex-1 min-h-[500px] flex flex-col items-center justify-center gap-2 text-center text-slate-600">
+                <strong className="text-[15px] text-slate-800">No χ² scan results yet</strong>
+                <span className="text-[12px]">Select scan parameters and run the Map scan to populate this view.</span>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-[3px] text-[12px]">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <label className="inline-flex items-center gap-1.5">
+                      <span className="font-medium text-slate-700">Map slice</span>
+                      <select
+                        value={scanSliceIndex}
+                        onChange={(event) => onSelectSlice(Number(event.target.value))}
+                        className="px-1.5 py-0.5 bg-white border border-slate-300 rounded-[2px] text-[11.5px]"
+                      >
+                        {scanResult.slices.map((slice, index) => (
+                          <option key={slice.sliceId} value={index}>{slice.label}</option>
+                        ))}
+                      </select>
+                    </label>
+                    {scanResult.dimensions < 3 && (
+                      <label className="inline-flex items-center gap-1.5">
+                        <span className="font-medium text-slate-700">Plot</span>
+                        <select
+                          value={scanMetric}
+                          onChange={(event) => setScanMetric(event.target.value as Chi2ScanMetric)}
+                          className="px-1.5 py-0.5 bg-white border border-slate-300 rounded-[2px] text-[11.5px]"
+                        >
+                          <option value="chi2">χ²</option>
+                          <option value="deltaChi2">Δχ²</option>
+                        </select>
+                      </label>
+                    )}
+                    {scanResult.dimensions <= 3 && (
+                      <label className="inline-flex items-center gap-1.5">
+                        <span className="font-medium text-slate-700">Confidence</span>
+                        <select
+                          value={confidenceSigma}
+                          onChange={(event) => setConfidenceSigma(Number(event.target.value) as 1 | 2 | 3)}
+                          className="px-1.5 py-0.5 bg-white border border-slate-300 rounded-[2px] text-[11.5px]"
+                        >
+                          <option value={1}>1σ</option>
+                          <option value={2}>2σ</option>
+                          <option value={3}>3σ</option>
+                        </select>
+                      </label>
+                    )}
+                    <span className="text-slate-600">
+                      {scanResult.dimensions}D {scanResult.mode === 'profile' ? 'profile scan' : 'fixed scan'} · {scanResult.completedEvaluations.toLocaleString()} / {scanResult.totalEvaluations.toLocaleString()} evaluations · {scanResult.status}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onClearScan}
+                    className="px-2 py-0.5 text-[11.5px] bg-white border border-slate-300 rounded-[2px] cursor-pointer hover:bg-slate-100"
+                  >
+                    Clear results
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-x-4 gap-y-1 px-2 py-1.5 border border-slate-200 rounded-[3px] text-[11.5px] text-slate-700">
+                  <span>Selected slice: <strong className="text-slate-900">{selectedScanSlice?.label ?? '—'}</strong></span>
+                  <span>Global minimum χ²: <strong className="font-mono-tabular text-slate-900">{scanResult.globalMinimum?.chi2.toPrecision(7) ?? '—'}</strong></span>
+                  <span>Global minimum slice: <strong className="text-slate-900">{scanResult.globalMinimum?.sliceId ?? '—'}</strong></span>
+                  <span>Confidence level: <strong className="text-slate-900">{scanResult.dimensions <= 3 ? `${confidenceSigma}σ (Δχ² = ${selectedConfidenceThreshold?.deltaChi2 ?? '—'})` : 'Not defined for scans above 3D'}</strong></span>
+                  <span className="xl:col-span-2">Global minimum coordinates: <strong className="font-mono-tabular text-slate-900">{formatMinimumCoordinates(scanResult.globalMinimum)}</strong></span>
+                  {scanResult.dimensions === 1 && (
+                    <span className="xl:col-span-2">
+                      Selected-slice confidence interval(s):{' '}
+                      <strong className="font-mono-tabular text-slate-900">
+                        {selectedConfidenceIntervals.length === 0
+                          ? 'none at this level'
+                          : selectedConfidenceIntervals.map((interval) => {
+                              const axis = scanResult.axes[0];
+                              const convert = (value: number) => axis.kind === 'time'
+                                ? UnitManager.fromSeconds(value, unit)
+                                : value;
+                              const symbol = axis.kind === 'time' ? unitSymbol : axis.unit;
+                              return `[${convert(interval.min).toPrecision(5)}, ${convert(interval.max).toPrecision(5)}] ${symbol}`;
+                            }).join(' · ')}
+                      </strong>
+                    </span>
+                  )}
+                </div>
+
+                {scanResult.dimensions <= 3 ? (
+                  <div className="flex-1 min-h-[420px] w-full">
+                    {scanResult.dimensions === 3 && scanResult.gridShape.some((count) => count < 2) && (
+                      <p className="px-2 py-1 text-[11px] text-slate-600">
+                        At least one scan axis has a single grid point, so this view shows sampled Δχ² points instead of confidence isosurfaces.
+                      </p>
+                    )}
+                    <PlotlyChart data={scanFigure.data} layout={scanFigure.layout} />
+                  </div>
+                ) : (
+                  <div className="flex-1 min-h-[420px] flex flex-col border border-slate-200 rounded-[3px] overflow-hidden">
+                    <div className="flex items-center justify-between gap-2 px-2 py-1.5 bg-slate-50 border-b border-slate-200 text-[11.5px] text-slate-700">
+                      <span>{scanResult.dimensions}D grid values for {selectedScanSlice?.label ?? 'selected slice'}; confidence contours are defined for up to 3D.</span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={genericPageIndex === 0}
+                          onClick={() => setGenericTablePage(Math.max(0, genericPageIndex - 1))}
+                          className="px-2 py-0.5 bg-white border border-slate-300 rounded-[2px] disabled:opacity-40"
+                        >Previous</button>
+                        <span className="font-mono-tabular">{genericPageStart + 1}–{genericPageEnd} / {scanResult.totalGridPoints}</span>
+                        <button
+                          type="button"
+                          disabled={genericPageEnd >= scanResult.totalGridPoints}
+                          onClick={() => setGenericTablePage(genericPageIndex + 1)}
+                          className="px-2 py-0.5 bg-white border border-slate-300 rounded-[2px] disabled:opacity-40"
+                        >Next</button>
+                      </div>
+                    </div>
+                    <div className="flex-1 overflow-auto">
+                      <table className="w-full min-w-max border-collapse text-[11.5px]">
+                        <thead className="sticky top-0 bg-[#eef3f8] border-b border-slate-300 text-slate-700">
+                          <tr>
+                            <th className="py-1.5 px-2 text-right">Grid point</th>
+                            {scanResult.axes.map((axis) => (
+                              <th key={axis.name} className="py-1.5 px-2 text-right">{axis.label} [{axis.kind === 'time' ? unitSymbol : axis.unit}]</th>
+                            ))}
+                            {Object.keys(selectedScanSlice?.optimizedValues ?? {}).map((name) => {
+                              const parameter = model.parameters.find((entry) => entry.name === name);
+                              const symbol = parameter?.kind === 'time' ? unitSymbol : parameter?.unit ?? '';
+                              return <th key={name} className="py-1.5 px-2 text-right">{parameter?.label ?? name}{symbol ? ` [${symbol}]` : ''}</th>;
+                            })}
+                            <th className="py-1.5 px-2 text-right">χ²</th>
+                            <th className="py-1.5 px-2 text-right">Δχ²</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {genericRows.map((row) => (
+                            <tr key={row.gridIndex} className="hover:bg-blue-50/40">
+                              <td className="py-1 px-2 text-right font-mono-tabular">{row.gridIndex + 1}</td>
+                              {row.parameterValues.map((value, dimension) => {
+                                const axis = scanResult.axes[dimension];
+                                const displayed = axis.kind === 'time' ? UnitManager.fromSeconds(value, unit) : value;
+                                return <td key={axis.name} className="py-1 px-2 text-right font-mono-tabular">{displayed.toPrecision(6)}</td>;
+                              })}
+                              {Object.keys(selectedScanSlice?.optimizedValues ?? {}).map((name) => {
+                                const parameter = model.parameters.find((entry) => entry.name === name);
+                                const value = row.optimizedValues[name];
+                                const displayed = parameter?.kind === 'time' ? UnitManager.fromSeconds(value, unit) : value;
+                                return <td key={name} className="py-1 px-2 text-right font-mono-tabular">{Number.isFinite(value) ? displayed.toPrecision(6) : '—'}</td>;
+                              })}
+                              <td className="py-1 px-2 text-right font-mono-tabular">{Number.isFinite(row.chi2) ? row.chi2.toPrecision(7) : '—'}</td>
+                              <td className="py-1 px-2 text-right font-mono-tabular">{Number.isFinite(row.deltaChi2) ? row.deltaChi2.toPrecision(7) : '—'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
 
