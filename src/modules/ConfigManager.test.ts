@@ -8,6 +8,8 @@ import {
 } from '../types/analysis';
 import { ConfigManager } from './ConfigManager';
 import { ModelRegistry } from './ModelRegistry';
+import { ParameterManager } from './ParameterManager';
+import { UnitManager } from './UnitManager';
 
 const models = ModelRegistry.listModels();
 const singleModel = ModelRegistry.getModel('FitBateman1Iso_py');
@@ -67,6 +69,8 @@ function makeSnapshot(
     max: parameter.max,
     fit: parameter.fit,
     fixed: !parameter.fit,
+    scan: parameter.scan,
+    scanStep: parameter.scanStep,
     delta: parameter.delta,
   }));
 
@@ -135,6 +139,8 @@ test('legacy example loads, saves, and reloads without losing parameters or meta
   assert.equal(loaded.fitMinSeconds, 0);
   assert.equal(loaded.fitMaxSeconds, 10);
   assert.equal(loaded.useFitRange, true);
+  assert.ok(loaded.parameters.every((parameter) => !parameter.scan));
+  assert.equal(loaded.parameters.find((parameter) => parameter.name === 'T12')?.scanStep, 0.1);
 
   const saved = ConfigManager.save(
     makeSnapshot(loaded.modelId, loaded.parameters, loaded),
@@ -185,9 +191,21 @@ test('existing versioned snapshots retain compatibility, deltas, and unknown fie
     min: definition.defaultMin,
     max: definition.defaultMax,
     fit: definition.defaultFit,
+    scan: definition.scan,
+    scanStep: definition.scanStep,
   } satisfies ParameterState));
   const parameters = baseParameters.map((parameter) => parameter.name === 'T12b'
-    ? { ...parameter, initialValue: 7.25, value: 7.25, min: 0.2, max: 20, fit: false, delta: 0.125 }
+    ? {
+        ...parameter,
+        initialValue: 7.25,
+        value: 7.25,
+        min: 0.2,
+        max: 20,
+        fit: false,
+        scan: true,
+        scanStep: 0.25,
+        delta: 0.125,
+      }
     : parameter);
   const oldSnapshot = {
     ...makeSnapshot(model.id, parameters, { mode: 'single', rebinFactor: 3 }),
@@ -203,6 +221,8 @@ test('existing versioned snapshots retain compatibility, deltas, and unknown fie
   const firstReloadParameter = loaded.parameters.find((parameter) => parameter.name === 'T12b')!;
   assert.equal(firstReloadParameter.value, 7.25);
   assert.equal(firstReloadParameter.fit, false);
+  assert.equal(firstReloadParameter.scan, true);
+  assert.equal(firstReloadParameter.scanStep, 0.25);
   assert.equal(firstReloadParameter.delta, 0.125);
 
   const saved = jsonRoundTrip(ConfigManager.save(
@@ -215,6 +235,8 @@ test('existing versioned snapshots retain compatibility, deltas, and unknown fie
   assert.equal(savedT12b.min, 0.2);
   assert.equal(savedT12b.max, 20);
   assert.equal(savedT12b.fixed, true);
+  assert.equal(savedT12b.scan, true);
+  assert.equal(savedT12b.scanStep, 0.25);
   assert.equal(savedT12b.delta, 0.125);
   assert.equal(savedT12b.futureParameterField, 'preserve-me');
   assert.deepEqual(saved.futureOption, { keep: true });
@@ -226,5 +248,55 @@ test('existing versioned snapshots retain compatibility, deltas, and unknown fie
   assert.equal(finalT12b.min, 0.2);
   assert.equal(finalT12b.max, 20);
   assert.equal(finalT12b.fit, false);
+  assert.equal(finalT12b.scan, true);
+  assert.equal(finalT12b.scanStep, 0.25);
   assert.equal(finalT12b.delta, 0.125);
+});
+
+test('all registered parameter scan defaults are seeded into state independently of fit', () => {
+  for (const model of models) {
+    const state = ParameterManager.createInitialState(model);
+    for (const [index, definition] of model.parameters.entries()) {
+      assert.equal(definition.scan, false);
+      assert.equal(definition.scanStep, definition.kind === 'time' ? 0.1 : 1);
+      assert.equal(state[index].scan, false);
+      assert.equal(state[index].scanStep, definition.scanStep);
+    }
+  }
+
+  const initial = ParameterManager.createInitialState(singleModel);
+  const parameter = initial[0];
+  const updated = ParameterManager.updateParameter(initial, parameter.name, {
+    scan: true,
+    scanStep: 0.25,
+  });
+  assert.equal(updated[0].scan, true);
+  assert.equal(updated[0].scanStep, 0.25);
+  assert.equal(updated[0].fit, parameter.fit);
+  assert.equal(
+    ParameterManager.updateParameter(updated, parameter.name, { scanStep: 0 })[0].scanStep,
+    0.25
+  );
+});
+
+test('older versioned parameter configs use registry scan defaults', () => {
+  const parameters = ParameterManager.createInitialState(singleModel);
+  const snapshot = makeSnapshot(singleModel.id, parameters);
+  const oldSnapshot = {
+    ...snapshot,
+    parameters: snapshot.parameters.map(({ scan: _scan, scanStep: _scanStep, ...parameter }) => parameter),
+  };
+
+  const loaded = ConfigManager.load(oldSnapshot, models, singleModel.id);
+  assert.ok(loaded.parameters.every((parameter) => parameter.scan === false));
+  assert.equal(loaded.parameters.find((parameter) => parameter.name === 'T12')?.scanStep, 0.1);
+  assert.equal(loaded.parameters.find((parameter) => parameter.name === 'P')?.scanStep, 1);
+});
+
+test('time scan steps convert from canonical seconds to display units and back', () => {
+  const canonicalStep = 0.1;
+  const displayedMilliseconds = UnitManager.fromSeconds(canonicalStep, 'ms');
+
+  assert.equal(displayedMilliseconds, 100);
+  assert.equal(UnitManager.toSeconds(displayedMilliseconds, 'ms'), canonicalStep);
 });

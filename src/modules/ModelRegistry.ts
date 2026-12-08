@@ -17,6 +17,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.1,
         defaultMax: 100.0,
         defaultFit: true,
+        scan: false,
+        scanStep: 0.1,
         description: 'Isotope half-life',
       },
       {
@@ -28,6 +30,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.0,
         defaultMax: 1.0e6,
         defaultFit: true,
+        scan: false,
+        scanStep: 1,
         description: 'Saturation production activity',
       },
       {
@@ -39,6 +43,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.0,
         defaultMax: 1000.0,
         defaultFit: true,
+        scan: false,
+        scanStep: 1,
         description: 'Constant background counts per bin',
       },
       {
@@ -50,6 +56,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.0,
         defaultMax: 100.0,
         defaultFit: false,
+        scan: false,
+        scanStep: 0.1,
         description: 'Beam irradiation duration',
       },
       {
@@ -61,6 +69,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.0,
         defaultMax: 100.0,
         defaultFit: false,
+        scan: false,
+        scanStep: 0.1,
         description: 'Beam start offset time',
       },
     ],
@@ -91,6 +101,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.05,
         defaultMax: 100.0,
         defaultFit: true,
+        scan: false,
+        scanStep: 0.1,
         description: 'Isotope A half-life',
       },
       {
@@ -102,6 +114,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.0,
         defaultMax: 1.0e6,
         defaultFit: true,
+        scan: false,
+        scanStep: 1,
         description: 'Isotope A production activity',
       },
       {
@@ -113,6 +127,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.0,
         defaultMax: 1000.0,
         defaultFit: true,
+        scan: false,
+        scanStep: 1,
         description: 'Constant background counts per bin',
       },
       {
@@ -124,6 +140,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.0,
         defaultMax: 100.0,
         defaultFit: false,
+        scan: false,
+        scanStep: 0.1,
         description: 'Beam irradiation duration',
       },
       {
@@ -135,6 +153,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.05,
         defaultMax: 500.0,
         defaultFit: true,
+        scan: false,
+        scanStep: 0.1,
         description: 'Isotope B half-life',
       },
       {
@@ -146,6 +166,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.0,
         defaultMax: 1.0e6,
         defaultFit: true,
+        scan: false,
+        scanStep: 1,
         description: 'Isotope B production activity',
       },
     ],
@@ -177,6 +199,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.05,
         defaultMax: 100.0,
         defaultFit: true,
+        scan: false,
+        scanStep: 0.1,
         description: 'Parent isotope A half-life',
       },
       {
@@ -188,6 +212,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.0,
         defaultMax: 1.0e6,
         defaultFit: true,
+        scan: false,
+        scanStep: 1,
         description: 'Parent isotope A production activity',
       },
       {
@@ -199,6 +225,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.0,
         defaultMax: 1000.0,
         defaultFit: true,
+        scan: false,
+        scanStep: 1,
         description: 'Constant background counts per bin',
       },
       {
@@ -210,6 +238,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.0,
         defaultMax: 100.0,
         defaultFit: false,
+        scan: false,
+        scanStep: 0.1,
         description: 'Beam irradiation duration',
       },
       {
@@ -221,6 +251,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.05,
         defaultMax: 500.0,
         defaultFit: true,
+        scan: false,
+        scanStep: 0.1,
         description: 'Daughter isotope B half-life',
       },
       {
@@ -232,6 +264,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.0,
         defaultMax: 1.0e6,
         defaultFit: true,
+        scan: false,
+        scanStep: 1,
         description: 'Daughter isotope B direct production activity',
       },
     ],
@@ -263,6 +297,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.05,
         defaultMax: 100.0,
         defaultFit: true,
+        scan: false,
+        scanStep: 0.1,
         description: 'Isotope A half-life',
       },
       {
@@ -274,6 +310,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.0,
         defaultMax: 1.0e6,
         defaultFit: true,
+        scan: false,
+        scanStep: 1,
         description: 'Isotope A amplitude',
       },
       {
@@ -285,6 +323,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.0,
         defaultMax: 1000.0,
         defaultFit: true,
+        scan: false,
+        scanStep: 1,
         description: 'Constant background counts per bin',
       },
       {
@@ -296,6 +336,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.0,
         defaultMax: 100.0,
         defaultFit: false,
+        scan: false,
+        scanStep: 0.1,
         description: 'Signature compatibility parameter (unused in formula)',
       },
       {
@@ -307,6 +349,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.05,
         defaultMax: 500.0,
         defaultFit: true,
+        scan: false,
+        scanStep: 0.1,
         description: 'Isotope B half-life',
       },
       {
@@ -318,6 +362,8 @@ const REGISTERED_MODELS: PhysicsModelDefinition[] = [
         defaultMin: 0.0,
         defaultMax: 1.0e6,
         defaultFit: true,
+        scan: false,
+        scanStep: 1,
         description: 'Isotope B amplitude',
       },
     ],

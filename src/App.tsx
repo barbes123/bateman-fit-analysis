@@ -19,7 +19,7 @@ import {
 import { HistogramProcessor } from './modules/HistogramProcessor';
 import { MapManager } from './modules/MapManager';
 import { ModelRegistry } from './modules/ModelRegistry';
-import { ParameterManager } from './modules/ParameterManager';
+import { MAX_SCAN_PARAMETERS, ParameterManager } from './modules/ParameterManager';
 import { FittingEngine } from './modules/FittingEngine';
 import { ExportContext, ExportManager } from './modules/ExportManager';
 import { ConfigManager } from './modules/ConfigManager';
@@ -288,9 +288,19 @@ export default function App() {
 
   const handleParameterChange = useCallback(
     (name: string, patch: Partial<ParameterState>) => {
-      setParameters((prev) => ParameterManager.updateParameter(prev, name, patch));
-      setFitOutcome(null);
-      setFitStatusMessage('Preview uses the current parameter values.');
+      setParameters((prev) => {
+        const alreadySelected = prev.some((parameter) => parameter.name === name && parameter.scan);
+        const selectedCount = prev.filter((parameter) => parameter.scan).length;
+        if (patch.scan === true && !alreadySelected && selectedCount >= MAX_SCAN_PARAMETERS) {
+          return prev;
+        }
+        return ParameterManager.updateParameter(prev, name, patch);
+      });
+      const affectsFit = Object.keys(patch).some((key) => key !== 'scan' && key !== 'scanStep');
+      if (affectsFit) {
+        setFitOutcome(null);
+        setFitStatusMessage('Preview uses the current parameter values.');
+      }
     },
     []
   );

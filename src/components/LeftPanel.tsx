@@ -10,6 +10,7 @@ import {
   TimeUnitId,
 } from '../types/analysis';
 import { UnitManager } from '../modules/UnitManager';
+import { MAX_SCAN_PARAMETERS } from '../modules/ParameterManager';
 import { PanelSection } from './PanelSection';
 
 interface LeftPanelProps {
@@ -42,7 +43,7 @@ interface LeftPanelProps {
 
 interface NumericCellInputProps {
   value: number;
-  onCommit: (val: number) => void;
+  onCommit: (val: number) => void | boolean;
   ariaLabel: string;
   disabled?: boolean;
   className?: string;
@@ -73,8 +74,8 @@ const NumericCellInput: React.FC<NumericCellInputProps> = ({
   const commit = () => {
     const parsed = Number(draft);
     if (Number.isFinite(parsed)) {
-      onCommit(parsed);
-      setDraft(formatDisplay(parsed));
+      const accepted = onCommit(parsed);
+      setDraft(formatDisplay(accepted === false ? value : parsed));
     } else {
       setDraft(formatDisplay(value));
     }
@@ -132,6 +133,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
       : dataset;
   const baseBinDisplay = UnitManager.fromSeconds(activeRawDataset.baseBinWidth, unit);
   const units = UnitManager.getUnits();
+  const selectedScanParameters = parameters.filter((parameter) => parameter.scan);
 
   const fitMinDisplay = UnitManager.fromSeconds(fitMinSeconds, unit);
   const fitMaxDisplay = UnitManager.fromSeconds(fitMaxSeconds, unit);
@@ -174,7 +176,8 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
   };
 
   return (
-    <aside className="w-full lg:w-[308px] xl:w-[320px] shrink-0 flex flex-col gap-2.5">
+    // <aside className="w-full lg:w-[308px] xl:w-[320px] shrink-0 flex flex-col gap-2.5">
+    <aside className="w-full lg:w-[360px] xl:w-[380px] shrink-0 flex flex-col gap-2.5">
       {/* 1. Data & Histogram */}
       <PanelSection title={mode === 'map' ? 'Multi-Histogram & Binning' : 'Data & Histogram'}>
         <div className="flex flex-col gap-2 text-[12px]">
@@ -440,7 +443,13 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
             <table className="w-full border-collapse text-[11.5px]">
               <thead>
                 <tr className="bg-[#eef3f8] text-slate-700 border-b border-slate-300">
-                  <th className="py-1 px-1 text-center font-semibold w-8">Fit</th>
+                  <th className="py-1 px-1 text-center font-semibold w-8">Bound</th>
+                  {mode === 'map' && (
+                    <>
+                      <th className="py-1 px-1 text-center font-semibold">Chi2-Scan</th>
+                      <th className="py-1 px-1 text-right font-semibold w-[62px]">Step</th>
+                    </>
+                  )}
                   <th className="py-1 px-1.5 text-left font-semibold">Parameter</th>
                   <th className="py-1 px-1 text-right font-semibold w-[62px]">Value</th>
                   <th className="py-1 px-1 text-right font-semibold w-[56px]">Min</th>
@@ -464,6 +473,9 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
                   const displayMax = isTime
                     ? UnitManager.fromSeconds(param.max, unit)
                     : param.max;
+                  const displayScanStep = isTime
+                    ? UnitManager.fromSeconds(param.scanStep, unit)
+                    : param.scanStep;
 
                   return (
                     <tr key={param.name} className="hover:bg-slate-50">
@@ -478,6 +490,36 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
                           className="w-3.5 h-3.5 accent-[#2b6096] align-middle cursor-pointer"
                         />
                       </td>
+                      {mode === 'map' && (
+                        <>
+                          <td className="py-1 px-1 text-center">
+                            <input
+                              type="checkbox"
+                              aria-label={`Include ${displayLabel} in Chi2 scan`}
+                              checked={param.scan}
+                              disabled={
+                                !param.scan && selectedScanParameters.length >= MAX_SCAN_PARAMETERS
+                              }
+                              onChange={(e) =>
+                                onParameterChange(param.name, { scan: e.target.checked })
+                              }
+                              className="w-3.5 h-3.5 accent-[#2b6096] align-middle cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+                            />
+                          </td>
+                          <td className="py-0.5 px-0.5">
+                            <NumericCellInput
+                              value={displayScanStep}
+                              ariaLabel={`${displayLabel} Chi2 scan step`}
+                              onCommit={(val) => {
+                                if (val <= 0) return false;
+                                onParameterChange(param.name, {
+                                  scanStep: isTime ? UnitManager.toSeconds(val, unit) : val,
+                                });
+                              }}
+                            />
+                          </td>
+                        </>
+                      )}
                       <td className="py-1 px-1.5 text-slate-800 font-medium whitespace-nowrap">
                         {displayLabel}
                       </td>
@@ -520,6 +562,55 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
               </tbody>
             </table>
           </div>
+        </PanelSection>
+      )}
+      {mode === 'map' && (
+        <PanelSection title={`Scan Setup (${selectedScanParameters.length}/${MAX_SCAN_PARAMETERS})`} bodyClassName="p-2">
+          {selectedScanParameters.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-[11px]">
+                <thead>
+                  <tr className="text-slate-500 border-b border-slate-200">
+                    <th className="py-1 px-1 text-left font-medium">Parameter</th>
+                    <th className="py-1 px-1 text-right font-medium">Value</th>
+                    <th className="py-1 px-1 text-right font-medium">Min</th>
+                    <th className="py-1 px-1 text-right font-medium">Max</th>
+                    <th className="py-1 px-1 text-left font-medium">Unit</th>
+                    <th className="py-1 px-1 text-right font-medium">Step</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {selectedScanParameters.map((parameter) => {
+                    const isTime = parameter.kind === 'time';
+                    const display = (value: number) =>
+                      isTime ? UnitManager.fromSeconds(value, unit) : value;
+                    return (
+                      <tr key={parameter.name} className="text-slate-700">
+                        <td className="py-1 px-1 font-medium">{parameter.name}</td>
+                        <td className="py-1 px-1 text-right font-mono-tabular">
+                          {display(parameter.value).toPrecision(4)}
+                        </td>
+                        <td className="py-1 px-1 text-right font-mono-tabular">
+                          {display(parameter.min).toPrecision(4)}
+                        </td>
+                        <td className="py-1 px-1 text-right font-mono-tabular">
+                          {display(parameter.max).toPrecision(4)}
+                        </td>
+                        <td className="py-1 px-1">{isTime ? unitSymbol : parameter.unit}</td>
+                        <td className="py-1 px-1 text-right font-mono-tabular">
+                          {display(parameter.scanStep).toPrecision(4)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="text-[11.5px] text-slate-500">
+              Select parameters with Chi2-Scan to add them to the scan setup.
+            </p>
+          )}
         </PanelSection>
       )}
     </aside>

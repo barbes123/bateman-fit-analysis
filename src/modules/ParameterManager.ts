@@ -2,6 +2,7 @@ import { ParameterState, PhysicsModelDefinition, TimeUnitId } from '../types/ana
 import { UnitManager } from './UnitManager';
 
 export type ParameterLimitHit = 'upper' | 'lower' | null;
+export const MAX_SCAN_PARAMETERS = 9;
 
 /** Shared scale-aware test for whether a fitted value has reached an active bound. */
 export function getParameterLimitHit(
@@ -26,6 +27,8 @@ export const ParameterManager = {
       min: def.defaultMin,
       max: def.defaultMax,
       fit: def.defaultFit,
+      scan: def.scan,
+      scanStep: def.scanStep,
     }));
   },
 
@@ -51,6 +54,10 @@ export const ParameterManager = {
   ): ParameterState[] {
     return params.map((p) => {
       if (p.name !== name) return p;
+      if (
+        patch.scanStep !== undefined &&
+        (!Number.isFinite(patch.scanStep) || patch.scanStep <= 0)
+      ) return p;
       const updated = { ...p, ...patch };
       if (updated.min > updated.max) {
         if (patch.min !== undefined) {
@@ -81,6 +88,7 @@ export const ParameterManager = {
         value: UnitManager.convert(p.value, fromUnit, toUnit),
         min: UnitManager.convert(p.min, fromUnit, toUnit),
         max: UnitManager.convert(p.max, fromUnit, toUnit),
+        scanStep: UnitManager.convert(p.scanStep, fromUnit, toUnit),
       };
     });
   },

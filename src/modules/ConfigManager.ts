@@ -139,6 +139,11 @@ function applyParameterValues(
         : typeof saved.fixed === 'boolean'
           ? !saved.fixed
           : parameter.fit;
+      const scan = typeof saved.scan === 'boolean' ? saved.scan : parameter.scan;
+      const parsedScanStep = finiteNumber(saved.scanStep);
+      const scanStep = parsedScanStep !== undefined && parsedScanStep > 0
+        ? parsedScanStep
+        : parameter.scanStep;
       const delta = finiteNumber(saved.delta);
       return {
         ...parameter,
@@ -147,6 +152,8 @@ function applyParameterValues(
         ...(min === undefined ? {} : { min }),
         ...(max === undefined ? {} : { max }),
         fit,
+        scan,
+        scanStep,
         ...(delta === undefined ? { delta: undefined } : { delta }),
       };
     });

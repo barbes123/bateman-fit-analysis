@@ -139,6 +139,8 @@ export const ExportManager = {
           max: p.max,
           fit: p.fit,
           fixed: !p.fit,
+          scan: p.scan,
+          scanStep: p.scanStep,
           delta: p.delta,
           displayUnit: isTime ? unitSymbol : p.unit,
           displayInitialValue: isTime
@@ -153,6 +155,9 @@ export const ExportManager = {
           displayMax: isTime
             ? UnitManager.fromSeconds(p.max, ctx.unit)
             : p.max,
+          displayScanStep: isTime
+            ? UnitManager.fromSeconds(p.scanStep, ctx.unit)
+            : p.scanStep,
         };
       }),
       viewOptions: ctx.viewOptions,

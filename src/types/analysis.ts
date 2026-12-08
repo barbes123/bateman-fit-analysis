@@ -81,6 +81,9 @@ export interface ParameterDefinition {
   defaultMin: number;
   defaultMax: number;
   defaultFit: boolean;
+  scan: boolean;
+  /** Scan increment in the parameter's canonical unit. */
+  scanStep: number;
   description?: string;
 }
 
@@ -94,6 +97,9 @@ export interface ParameterState {
   min: number;
   max: number;
   fit: boolean;
+  scan: boolean;
+  /** Scan increment in the parameter's canonical unit. */
+  scanStep: number;
   /** Preserved configuration step size; not used by fitting calculations. */
   delta?: number;
 }
@@ -248,6 +254,8 @@ export interface ExportedParameterConfig {
   max: number;
   fit: boolean;
   fixed: boolean;
+  scan: boolean;
+  scanStep: number;
   /** Preserved configuration step size; not used by fitting calculations. */
   delta?: number;
   displayUnit?: string;
@@ -255,6 +263,7 @@ export interface ExportedParameterConfig {
   displayValue?: number;
   displayMin?: number;
   displayMax?: number;
+  displayScanStep?: number;
 }
 
 export interface AnalysisConfigSnapshot {
