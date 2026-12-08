@@ -223,6 +223,67 @@ export interface MapEvaluationResult {
   processedCount: number;
 }
 
+export interface Chi2ScanAxis {
+  name: string;
+  label: string;
+  kind: ParameterKind;
+  unit: string;
+  values: number[];
+}
+
+export interface Chi2ScanSliceResult {
+  sliceId: string;
+  label: string;
+  /** Flat row-major grid values. The last scan axis changes fastest. */
+  chi2: Float64Array;
+  /** Delta from the single global minimum across every slice and grid point. */
+  deltaChi2: Float64Array;
+  /** Profile-fit values for each non-scanned free parameter, indexed by grid point. */
+  optimizedValues?: Record<string, Float64Array>;
+}
+
+export interface Chi2ScanMinimum {
+  chi2: number;
+  sliceIndex: number;
+  sliceId: string;
+  gridIndex: number;
+  parameterValues: Record<string, number>;
+  optimizedValues?: Record<string, number>;
+}
+
+export interface Chi2ScanResult {
+  mode: 'fixed' | 'profile';
+  axes: Chi2ScanAxis[];
+  dimensions: number;
+  gridShape: number[];
+  slices: Chi2ScanSliceResult[];
+  globalMinimum: Chi2ScanMinimum | null;
+  /** Confidence thresholds are defined centrally for one, two, and three dimensions. */
+  confidenceThresholds: Array<{ sigma: 1 | 2 | 3; deltaChi2: number }>;
+  totalGridPoints: number;
+  totalEvaluations: number;
+  completedEvaluations: number;
+  status: 'complete' | 'cancelled';
+}
+
+export interface Chi2ScanProgress {
+  completedEvaluations: number;
+  totalEvaluations: number;
+  gridIndex: number;
+  sliceIndex: number;
+  optimizationIteration?: number;
+  maxIterations?: number;
+  chi2?: number;
+}
+
+export interface Chi2ScanEstimate {
+  dimensions: number;
+  axisPointCounts: number[];
+  totalGridPoints: number;
+  totalEvaluations: number;
+  error?: string;
+}
+
 export interface PlotVisibilityOptions {
   showTotalFit: boolean;
   visibleComponents: Record<string, boolean>;

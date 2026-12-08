@@ -8,7 +8,23 @@ import {
 import { ParameterManager } from './ParameterManager';
 import { Statistics } from './Statistics';
 import { UnitManager } from './UnitManager';
-import { minimizeBoundedLeastSquares, LeastSquaresProgress } from './BoundedLeastSquares';
+import {
+  LeastSquaresProgress,
+  LeastSquaresResult,
+  minimizeBoundedLeastSquares,
+} from './BoundedLeastSquares';
+import {
+  evaluateChiSquareResiduals,
+  prepareChiSquareData,
+  PreparedChiSquareData,
+} from './ChiSquare';
+
+interface OptimizeChiSquareOptions {
+  isCancelled?: () => boolean;
+  onProgress?: (progress: LeastSquaresProgress) => void;
+  yieldControl?: () => Promise<void>;
+  maxIterations?: number;
+}
 
 /**
  * FittingEngine module (Stage 1: Preview & Architecture Scaffold).
@@ -71,6 +87,44 @@ export const FittingEngine = {
     };
   },
 
+  async optimizeChi2(
+    histogram: RebinnedHistogram,
+    model: PhysicsModelDefinition,
+    parameters: ParameterState[],
+    options: OptimizeChiSquareOptions = {}
+  ): Promise<LeastSquaresResult> {
+    return this.optimizePreparedChi2(
+      prepareChiSquareData(histogram),
+      model,
+      parameters,
+      options
+    );
+  },
+
+  async optimizePreparedChi2(
+    data: PreparedChiSquareData,
+    model: PhysicsModelDefinition,
+    parameters: ParameterState[],
+    options: OptimizeChiSquareOptions = {}
+  ): Promise<LeastSquaresResult> {
+    const values = ParameterManager.toRecord(parameters);
+    if (data.x.length === 0) {
+      return {
+        values,
+        chi2: Number.POSITIVE_INFINITY,
+        iterations: 0,
+        converged: false,
+        stopped: false,
+        message: 'No histogram bins are selected in the fit range.',
+      };
+    }
+    return minimizeBoundedLeastSquares(
+      parameters,
+      (record) => evaluateChiSquareResiduals(data, model, record),
+      options
+    );
+  },
+
   async runFit(
     histogram: RebinnedHistogram,
     model: PhysicsModelDefinition,
@@ -83,27 +137,20 @@ export const FittingEngine = {
       maxIterations?: number;
     } = {}
   ): Promise<FitResult> {
-    const fitIndices = histogram.inFitRange
-      .map((inside, index) => inside ? index : -1)
-      .filter((index) => index >= 0);
+    const chiSquareData = prepareChiSquareData(histogram);
     const baseResult = (status: FitResult['status'], message: string, iterations = 0, values = parameters) => ({
       ...this.evaluatePreview(histogram, model, values, unit, message),
       status,
       iterations,
     });
-    if (!fitIndices.length) {
+    if (!chiSquareData.x.length) {
       return baseResult('error', 'Fit failed: no histogram bins are selected in the fit range.');
     }
 
-    const residualFunction = (record: Record<string, number>) => {
-      const evaluated = model.evaluate(fitIndices.map((i) => histogram.xSeconds[i]), record).total;
-      return evaluated.map((value, i) =>
-        (value - histogram.y[fitIndices[i]]) / Math.max(1e-12, histogram.err[fitIndices[i]])
-      );
-    };
-    const optimized = await minimizeBoundedLeastSquares(
+    const optimized = await this.optimizePreparedChi2(
+      chiSquareData,
+      model,
       parameters,
-      residualFunction,
       options
     );
     const fittedParameters = parameters.map((parameter) => ({

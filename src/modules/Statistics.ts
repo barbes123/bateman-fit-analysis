@@ -7,6 +7,10 @@ import {
   RebinnedHistogram,
 } from '../types/analysis';
 import { getParameterLimitHit, ParameterManager } from './ParameterManager';
+import {
+  chiSquareFromResiduals,
+  prepareChiSquareData,
+} from './ChiSquare';
 
 function hasWellConditionedColumns(info: number[][]): boolean {
   if (info.length === 0) return true;
@@ -63,26 +67,14 @@ export const Statistics = {
     model: PhysicsModelDefinition,
     parameters: ParameterState[]
   ): { statistics: FitStatisticsResult; parameterResults: FitParameterResult[] } {
-    const xFit: number[] = [];
-    const yFit: number[] = [];
-    const errFit: number[] = [];
-
-    for (let i = 0; i < histogram.xSeconds.length; i++) {
-      if (histogram.inFitRange[i]) {
-        xFit.push(histogram.xSeconds[i]);
-        yFit.push(histogram.y[i]);
-        errFit.push(Math.max(1e-6, histogram.err[i]));
-      }
-    }
+    const chiSquareData = prepareChiSquareData(histogram);
+    const { x: xFit, y: yFit, sigma: errFit } = chiSquareData;
 
     const paramRecord = ParameterManager.toRecord(parameters);
     const modelVals = model.evaluate(xFit, paramRecord).total;
-
-    let chi2 = 0;
-    for (let i = 0; i < xFit.length; i++) {
-      const r = (yFit[i] - modelVals[i]) / errFit[i];
-      chi2 += r * r;
-    }
+    const chi2 = chiSquareFromResiduals(yFit.map((observed, i) =>
+      ((modelVals[i] ?? Number.NaN) - observed) / errFit[i]
+    ));
 
     const freeParams = parameters.filter((p) => p.fit);
     const nData = xFit.length;

@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AnalysisMode,
+  Chi2ScanEstimate,
+  Chi2ScanProgress,
+  Chi2ScanResult,
   CenterTabId,
   FitResult,
   HistogramDataset,
@@ -21,6 +24,7 @@ import { MapManager } from './modules/MapManager';
 import { ModelRegistry } from './modules/ModelRegistry';
 import { MAX_SCAN_PARAMETERS, ParameterManager } from './modules/ParameterManager';
 import { FittingEngine } from './modules/FittingEngine';
+import { estimateChi2Scan } from './modules/Chi2ScanEngine';
 import { ExportContext, ExportManager } from './modules/ExportManager';
 import { ConfigManager } from './modules/ConfigManager';
 import { UnitManager } from './modules/UnitManager';
@@ -96,6 +100,10 @@ export default function App() {
   const [autoFit, setAutoFit] = useState<boolean>(false);
   const [optimizeMap, setOptimizeMap] = useState<boolean>(false);
   const [isFitting, setIsFitting] = useState<boolean>(false);
+  const [isScanning, setIsScanning] = useState<boolean>(false);
+  const [scanProgress, setScanProgress] = useState<Chi2ScanProgress | null>(null);
+  const [scanResult, setScanResult] = useState<Chi2ScanResult | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
   const [fitStatusMessage, setFitStatusMessage] = useState<string>(
     'Ready to fit. The plotted curve uses the current parameter values.'
   );
@@ -110,6 +118,12 @@ export default function App() {
   const configFileInputRef = useRef<HTMLInputElement | null>(null);
   const fitWorkerRef = useRef<Worker | null>(null);
   const fitRequestIdRef = useRef(0);
+  const chi2ScanWorkerRef = useRef<Worker | null>(null);
+  const chi2ScanRequestIdRef = useRef(0);
+
+  useEffect(() => () => {
+    chi2ScanWorkerRef.current?.terminate();
+  }, []);
 
   const binWidthSeconds = useMemo(
     () => UnitManager.toSeconds(binWidthValue, binWidthUnit),
@@ -229,7 +243,18 @@ export default function App() {
     ]
   );
 
+  const scanEstimate: Chi2ScanEstimate = useMemo(
+    () => estimateChi2Scan(parameters, mapResult.slices.length),
+    [parameters, mapResult.slices.length]
+  );
+
   const handleModeChange = useCallback((nextMode: AnalysisMode) => {
+    if (chi2ScanWorkerRef.current) {
+      chi2ScanWorkerRef.current.postMessage({
+        type: 'CANCEL_CHI2_SCAN',
+        requestId: chi2ScanRequestIdRef.current,
+      });
+    }
     setMode(nextMode);
     setDataError(null);
     if (nextMode === 'drain') {
@@ -392,6 +417,97 @@ export default function App() {
       setIsFitting(false);
       setFitStatusMessage('Fit stopped.');
     }
+  }, []);
+
+  const handleRunMapScan = useCallback(() => {
+    if (scanEstimate.error) {
+      setScanError(scanEstimate.error);
+      return;
+    }
+    if (mapResult.slices.length === 0) {
+      setScanError('No map histograms are available to scan.');
+      return;
+    }
+    if (scanEstimate.totalEvaluations >= 250_000) {
+      const optimizationText = optimizeMap
+        ? ' Profile optimization will run at every point for every slice.'
+        : '';
+      const shouldContinue = window.confirm(
+        `This scan requires ${scanEstimate.totalGridPoints.toLocaleString()} grid points × ` +
+        `${mapResult.slices.length} slices = ${scanEstimate.totalEvaluations.toLocaleString()} χ² evaluations.` +
+        `${optimizationText} It may take a long time and use substantial browser memory. ` +
+        'The configured scan resolution will be used without reduction. Continue?'
+      );
+      if (!shouldContinue) return;
+    }
+
+    chi2ScanWorkerRef.current?.terminate();
+    const requestId = ++chi2ScanRequestIdRef.current;
+    setIsScanning(true);
+    setScanProgress(null);
+    setScanResult(null);
+    setScanError(null);
+
+    try {
+      const worker = new Worker(
+        new URL('./workers/chi2ScanWorker.ts', import.meta.url),
+        { type: 'module' }
+      );
+      chi2ScanWorkerRef.current = worker;
+      worker.onmessage = (event: MessageEvent) => {
+        const message = event.data;
+        if (message.requestId !== requestId) return;
+        if (message.type === 'CHI2_SCAN_PROGRESS') {
+          setScanProgress(message.payload as Chi2ScanProgress);
+        } else if (
+          message.type === 'CHI2_SCAN_RESULT' ||
+          message.type === 'CHI2_SCAN_CANCELLED'
+        ) {
+          setScanResult(message.payload as Chi2ScanResult);
+          setIsScanning(false);
+          worker.terminate();
+          if (chi2ScanWorkerRef.current === worker) chi2ScanWorkerRef.current = null;
+        } else if (message.type === 'CHI2_SCAN_ERROR') {
+          setScanError(typeof message.message === 'string' ? message.message : 'χ² scan failed.');
+          setIsScanning(false);
+          worker.terminate();
+          if (chi2ScanWorkerRef.current === worker) chi2ScanWorkerRef.current = null;
+        }
+      };
+      worker.onerror = (event) => {
+        setScanError(event.message || 'The χ² scan worker could not run.');
+        setIsScanning(false);
+        worker.terminate();
+        if (chi2ScanWorkerRef.current === worker) chi2ScanWorkerRef.current = null;
+      };
+      worker.postMessage({
+        type: 'RUN_CHI2_SCAN',
+        requestId,
+        payload: {
+          modelId: selectedModel.id,
+          parameters: parameters.map((parameter) => ({ ...parameter })),
+          optimizeMap,
+          slices: mapResult.slices.map((slice) => ({
+            sliceId: slice.sliceId,
+            label: slice.label,
+            histogram: slice.rebinned,
+          })),
+        },
+      });
+    } catch (error) {
+      setScanError(error instanceof Error ? error.message : 'Unable to start the χ² scan worker.');
+      setIsScanning(false);
+      chi2ScanWorkerRef.current?.terminate();
+      chi2ScanWorkerRef.current = null;
+    }
+  }, [mapResult, optimizeMap, parameters, scanEstimate, selectedModel]);
+
+  const handleStopMapScan = useCallback(() => {
+    if (!chi2ScanWorkerRef.current) return;
+    chi2ScanWorkerRef.current.postMessage({
+      type: 'CANCEL_CHI2_SCAN',
+      requestId: chi2ScanRequestIdRef.current,
+    });
   }, []);
 
   const handleLoadDataClick = useCallback(() => {
@@ -702,6 +818,13 @@ export default function App() {
           onToggleAutoFit={setAutoFit}
           optimizeMap={optimizeMap}
           onToggleOptimizeMap={setOptimizeMap}
+          isScanning={isScanning}
+          scanEstimate={scanEstimate}
+          scanProgress={scanProgress}
+          scanResult={scanResult}
+          scanError={scanError}
+          onRunMapScan={handleRunMapScan}
+          onStopMapScan={handleStopMapScan}
           isFitting={isFitting}
           onRunFit={handleRunFit}
           onStopFit={handleStopFit}

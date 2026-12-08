@@ -139,8 +139,8 @@ test('legacy example loads, saves, and reloads without losing parameters or meta
   assert.equal(loaded.fitMinSeconds, 0);
   assert.equal(loaded.fitMaxSeconds, 10);
   assert.equal(loaded.useFitRange, true);
-  assert.ok(loaded.parameters.every((parameter) => !parameter.scan));
-  assert.equal(loaded.parameters.find((parameter) => parameter.name === 'T12')?.scanStep, 0.1);
+  assert.deepEqual(loaded.parameters.filter((parameter) => parameter.scan).map((parameter) => parameter.name), ['T12']);
+  assert.equal(loaded.parameters.find((parameter) => parameter.name === 'T12')?.scanStep, 2.5);
 
   const saved = ConfigManager.save(
     makeSnapshot(loaded.modelId, loaded.parameters, loaded),

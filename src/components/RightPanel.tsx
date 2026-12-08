@@ -3,6 +3,9 @@ import { Play, Square } from 'lucide-react';
 import {
   AnalysisMode,
   CenterTabId,
+  Chi2ScanEstimate,
+  Chi2ScanProgress,
+  Chi2ScanResult,
   DrainPlotStyle,
   FitResult,
   MapColorscale,
@@ -30,6 +33,13 @@ interface RightPanelProps {
   onToggleAutoFit: (enabled: boolean) => void;
   optimizeMap: boolean;
   onToggleOptimizeMap: (enabled: boolean) => void;
+  isScanning: boolean;
+  scanEstimate: Chi2ScanEstimate;
+  scanProgress: Chi2ScanProgress | null;
+  scanResult: Chi2ScanResult | null;
+  scanError: string | null;
+  onRunMapScan: () => void;
+  onStopMapScan: () => void;
   isFitting: boolean;
   onRunFit: () => void;
   onStopFit: () => void;
@@ -88,6 +98,13 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   onToggleAutoFit,
   optimizeMap,
   onToggleOptimizeMap,
+  isScanning,
+  scanEstimate,
+  scanProgress,
+  scanResult,
+  scanError,
+  onRunMapScan,
+  onStopMapScan,
   isFitting,
   onRunFit,
   onStopFit,
@@ -227,8 +244,8 @@ export const RightPanel: React.FC<RightPanelProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={onRunFit}
-                disabled={isFitting}
+                onClick={onRunMapScan}
+                disabled={isScanning || Boolean(scanEstimate.error)}
                 className="w-[104px] shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[12.5px] font-semibold text-white bg-gradient-to-b from-[#349440] to-[#267330] hover:from-[#3ba548] hover:to-[#2c8237] disabled:opacity-60 border border-[#1f5f27] rounded-[3px] shadow-xs transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
@@ -237,8 +254,9 @@ export const RightPanel: React.FC<RightPanelProps> = ({
 
               <button
                 type="button"
-                onClick={onStopFit}
-                className="w-[104px] shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[12.5px] font-medium text-slate-700 bg-gradient-to-b from-[#f1f5f9] to-[#e2e8f0] hover:from-[#e2e8f0] hover:to-[#cbd5e1] border border-slate-300 rounded-[3px] transition-colors cursor-pointer whitespace-nowrap"
+                onClick={onStopMapScan}
+                disabled={!isScanning}
+                className="w-[104px] shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[12.5px] font-medium text-slate-700 bg-gradient-to-b from-[#f1f5f9] to-[#e2e8f0] hover:from-[#e2e8f0] hover:to-[#cbd5e1] disabled:opacity-50 border border-slate-300 rounded-[3px] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Square className="w-3 h-3 fill-slate-500 text-slate-500" aria-hidden="true" />
                 <span>Stop</span>
@@ -255,9 +273,39 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               </label>
             </div>
 
-            <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-[3px] px-2 py-1 leading-snug">
-              Processed {mapResult.processedCount} histograms with {model.displayName}.
-            </p>
+            <div aria-live="polite" className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-[3px] px-2 py-1 leading-snug">
+              <p>
+                {scanEstimate.error
+                  ? scanEstimate.error
+                  : `Grid: ${scanEstimate.totalGridPoints.toLocaleString()} points × ${mapResult.processedCount} slices = ${scanEstimate.totalEvaluations.toLocaleString()} χ² evaluations.`}
+              </p>
+              {scanEstimate.totalEvaluations >= 250_000 && (
+                <p className="mt-1 text-amber-700">
+                  Large scan. Optimization: {optimizeMap ? 'on' : 'off'}; results may require substantial browser memory.
+                </p>
+              )}
+              {isScanning && scanProgress && (
+                <p className="mt-1 text-blue-700">
+                  {scanProgress.optimizationIteration !== undefined
+                    ? `Optimizing point ${scanProgress.gridIndex + 1} for slice ${scanProgress.sliceIndex + 1}, iteration ${scanProgress.optimizationIteration}/${scanProgress.maxIterations}; χ² ${scanProgress.chi2?.toPrecision(5) ?? '—'}.`
+                    : `Scanning: ${scanProgress.completedEvaluations.toLocaleString()} / ${scanProgress.totalEvaluations.toLocaleString()} slice evaluations.`}
+                </p>
+              )}
+              {scanError && <p className="mt-1 text-red-700">{scanError}</p>}
+              {scanResult?.globalMinimum && (
+                <p className="mt-1 text-green-700">
+                  {scanResult.status === 'complete' ? 'Scan complete' : 'Scan cancelled'}; global χ² {scanResult.globalMinimum.chi2.toPrecision(6)} in {scanResult.globalMinimum.sliceId}.
+                </p>
+              )}
+              {scanResult && !scanResult.globalMinimum && (
+                <p className="mt-1 text-amber-700">
+                  Scan {scanResult.status}; no valid χ² point was completed.
+                </p>
+              )}
+              {!isScanning && !scanResult && !scanError && !scanEstimate.error && (
+                <p className="mt-1">Processed {mapResult.processedCount} histograms with {model.displayName}.</p>
+              )}
+            </div>
           </div>
         </PanelSection>
 
