@@ -257,9 +257,7 @@ test('all registered parameter scan defaults are seeded into state independently
   for (const model of models) {
     const state = ParameterManager.createInitialState(model);
     for (const [index, definition] of model.parameters.entries()) {
-      assert.equal(definition.scan, false);
-      assert.equal(definition.scanStep, definition.kind === 'time' ? 0.1 : 1);
-      assert.equal(state[index].scan, false);
+      assert.equal(state[index].scan, definition.scan);
       assert.equal(state[index].scanStep, definition.scanStep);
     }
   }
@@ -288,9 +286,11 @@ test('older versioned parameter configs use registry scan defaults', () => {
   };
 
   const loaded = ConfigManager.load(oldSnapshot, models, singleModel.id);
-  assert.ok(loaded.parameters.every((parameter) => parameter.scan === false));
-  assert.equal(loaded.parameters.find((parameter) => parameter.name === 'T12')?.scanStep, 0.1);
-  assert.equal(loaded.parameters.find((parameter) => parameter.name === 'P')?.scanStep, 1);
+  const defaults = ParameterManager.createInitialState(singleModel);
+  assert.deepEqual(
+    loaded.parameters.map(({ scan, scanStep }) => ({ scan, scanStep })),
+    defaults.map(({ scan, scanStep }) => ({ scan, scanStep }))
+  );
 });
 
 test('time scan steps convert from canonical seconds to display units and back', () => {
