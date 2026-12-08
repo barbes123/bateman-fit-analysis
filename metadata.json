@@ -1,0 +1,6 @@
+{
+  "name": "Bateman Fit – Nuclear Decay Analysis",
+  "description": "Client-side scientific application for interactive fitting and visualization of experimental nuclear decay histograms using analytical Bateman models.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
