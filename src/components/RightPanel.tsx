@@ -28,6 +28,8 @@ interface RightPanelProps {
   unit: TimeUnitId;
   autoFit: boolean;
   onToggleAutoFit: (enabled: boolean) => void;
+  optimizeMap: boolean;
+  onToggleOptimizeMap: (enabled: boolean) => void;
   isFitting: boolean;
   onRunFit: () => void;
   onStopFit: () => void;
@@ -84,6 +86,8 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   unit,
   autoFit,
   onToggleAutoFit,
+  optimizeMap,
+  onToggleOptimizeMap,
   isFitting,
   onRunFit,
   onStopFit,
@@ -107,7 +111,8 @@ export const RightPanel: React.FC<RightPanelProps> = ({
     const meanCounts = rebinned.y.length > 0 ? totalCounts / rebinned.y.length : 0;
 
     return (
-      <aside className="w-full lg:w-[278px] xl:w-[292px] shrink-0 flex flex-col gap-2.5">
+        <aside className="w-full lg:w-[360px] xl:w-[380px] shrink-0 flex flex-col gap-2.5">
+      {/* <aside className="w-full lg:w-[278px] xl:w-[292px] shrink-0 flex flex-col gap-2.5"> */}
         <PanelSection title="Histogram Summary">
           <dl className="grid grid-cols-[128px_14px_1fr] gap-y-1.5 text-[12px] text-slate-800">
             <dt className="font-medium text-slate-700">Rebinned points</dt>
@@ -214,7 +219,9 @@ export const RightPanel: React.FC<RightPanelProps> = ({
       mapResult.slices[mapOptions.selectedSliceIndex] ?? mapResult.slices[0];
 
     return (
-      <aside className="w-full lg:w-[278px] xl:w-[292px] shrink-0 flex flex-col gap-2.5">
+      <aside className="w-full lg:w-[360px] xl:w-[380px] shrink-0 flex flex-col gap-2.5">
+
+      {/* <aside className="w-full lg:w-[278px] xl:w-[292px] shrink-0 flex flex-col gap-2.5"> */}
         <PanelSection title="Map Processing Control">
           <div className="flex flex-col gap-2">
             <div className="flex items-center gap-2">
@@ -222,7 +229,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 type="button"
                 onClick={onRunFit}
                 disabled={isFitting}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[12.5px] font-semibold text-white bg-gradient-to-b from-[#349440] to-[#267330] hover:from-[#3ba548] hover:to-[#2c8237] disabled:opacity-60 border border-[#1f5f27] rounded-[3px] shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                className="w-[104px] shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[12.5px] font-semibold text-white bg-gradient-to-b from-[#349440] to-[#267330] hover:from-[#3ba548] hover:to-[#2c8237] disabled:opacity-60 border border-[#1f5f27] rounded-[3px] shadow-xs transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
                 <span>Run Map</span>
@@ -231,11 +238,21 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               <button
                 type="button"
                 onClick={onStopFit}
-                className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[12.5px] font-medium text-slate-700 bg-gradient-to-b from-[#f1f5f9] to-[#e2e8f0] hover:from-[#e2e8f0] hover:to-[#cbd5e1] border border-slate-300 rounded-[3px] transition-colors cursor-pointer whitespace-nowrap"
+                className="w-[104px] shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[12.5px] font-medium text-slate-700 bg-gradient-to-b from-[#f1f5f9] to-[#e2e8f0] hover:from-[#e2e8f0] hover:to-[#cbd5e1] border border-slate-300 rounded-[3px] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Square className="w-3 h-3 fill-slate-500 text-slate-500" aria-hidden="true" />
                 <span>Stop</span>
               </button>
+
+              <label className="inline-flex items-center gap-1.5 text-[12px] text-slate-800 cursor-pointer select-none whitespace-nowrap">
+                <input
+                  type="checkbox"
+                  checked={optimizeMap}
+                  onChange={(e) => onToggleOptimizeMap(e.target.checked)}
+                  className="w-3.5 h-3.5 accent-[#2b6096]"
+                />
+                <span>Optimization</span>
+              </label>
             </div>
 
             <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-[3px] px-2 py-1 leading-snug">
@@ -404,7 +421,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               type="button"
               onClick={onRunFit}
               disabled={isFitting}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[12.5px] font-semibold text-white bg-gradient-to-b from-[#349440] to-[#267330] hover:from-[#3ba548] hover:to-[#2c8237] disabled:opacity-60 border border-[#1f5f27] rounded-[3px] shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+              className="w-[104px] shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[12.5px] font-semibold text-white bg-gradient-to-b from-[#349440] to-[#267330] hover:from-[#3ba548] hover:to-[#2c8237] disabled:opacity-60 border border-[#1f5f27] rounded-[3px] shadow-xs transition-colors cursor-pointer whitespace-nowrap"
             >
               <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
               <span>Fit</span>
@@ -413,7 +430,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
             <button
               type="button"
               onClick={onStopFit}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[12.5px] font-medium text-slate-700 bg-gradient-to-b from-[#f1f5f9] to-[#e2e8f0] hover:from-[#e2e8f0] hover:to-[#cbd5e1] border border-slate-300 rounded-[3px] transition-colors cursor-pointer whitespace-nowrap"
+              className="w-[104px] shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[12.5px] font-medium text-slate-700 bg-gradient-to-b from-[#f1f5f9] to-[#e2e8f0] hover:from-[#e2e8f0] hover:to-[#cbd5e1] border border-slate-300 rounded-[3px] transition-colors cursor-pointer whitespace-nowrap"
             >
               <Square className="w-3 h-3 fill-slate-500 text-slate-500" aria-hidden="true" />
               <span>Stop</span>

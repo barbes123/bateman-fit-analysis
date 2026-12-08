@@ -94,6 +94,7 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<CenterTabId>('fit-plot');
   const [autoFit, setAutoFit] = useState<boolean>(false);
+  const [optimizeMap, setOptimizeMap] = useState<boolean>(false);
   const [isFitting, setIsFitting] = useState<boolean>(false);
   const [fitStatusMessage, setFitStatusMessage] = useState<string>(
     'Ready to fit. The plotted curve uses the current parameter values.'
@@ -699,6 +700,8 @@ export default function App() {
           unit={unit}
           autoFit={autoFit}
           onToggleAutoFit={setAutoFit}
+          optimizeMap={optimizeMap}
+          onToggleOptimizeMap={setOptimizeMap}
           isFitting={isFitting}
           onRunFit={handleRunFit}
           onStopFit={handleStopFit}
