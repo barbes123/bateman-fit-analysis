@@ -57,8 +57,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         <div className="p-4 flex flex-col gap-3.5 text-[12.5px] text-slate-700">
           <div className="flex items-center justify-between gap-3">
-            <span>Default Y-axis scale</span>
+            {/* <span>Default Y-axis scale</span> */}
+            <label htmlFor="default-y-axis-scale">Default Y-axis scale</label>
             <select
+              id="default-y-axis-scale"
               value={viewOptions.yScale}
               onChange={(e) =>
                 onUpdateViewOptions({ yScale: e.target.value as 'linear' | 'log' })
@@ -299,11 +301,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => setTarget(item.id)}
-                    className={`text-left p-2.5 border rounded-[3px] transition-colors cursor-pointer ${
-                      selected
+                    className={`text-left p-2.5 border rounded-[3px] transition-colors cursor-pointer ${selected
                         ? 'bg-[#e8eff7] border-[#2b6096] text-slate-900'
                         : 'bg-white border-slate-300 hover:bg-slate-50 text-slate-700'
-                    }`}
+                      }`}
                   >
                     <div className="font-semibold text-[12px] text-slate-900">
                       {item.label}
@@ -323,22 +324,20 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               <button
                 type="button"
                 onClick={() => setFormat('csv')}
-                className={`px-3.5 py-1 text-[12px] font-medium cursor-pointer transition-colors ${
-                  format === 'csv'
+                className={`px-3.5 py-1 text-[12px] font-medium cursor-pointer transition-colors ${format === 'csv'
                     ? 'bg-[#2b6096] text-white'
                     : 'bg-white text-slate-700 hover:bg-slate-50'
-                }`}
+                  }`}
               >
                 CSV (.csv)
               </button>
               <button
                 type="button"
                 onClick={() => setFormat('json')}
-                className={`px-3.5 py-1 text-[12px] font-medium cursor-pointer transition-colors border-l border-slate-300 ${
-                  format === 'json'
+                className={`px-3.5 py-1 text-[12px] font-medium cursor-pointer transition-colors border-l border-slate-300 ${format === 'json'
                     ? 'bg-[#2b6096] text-white'
                     : 'bg-white text-slate-700 hover:bg-slate-50'
-                }`}
+                  }`}
               >
                 JSON (.json)
               </button>
@@ -352,7 +351,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 {generated.fileName}
               </span>
             </div>
-            <pre className="bg-slate-50 border border-slate-200 rounded-[3px] p-2.5 text-[11px] font-mono-tabular text-slate-700 max-h-44 overflow-auto whitespace-pre">
+            <pre className="bg-slate-50 border border-slate-200 rounded-[3px] p-2.5 text-[11px] font-mono-tabular text-slate-700 max-h-44 overflow-auto whitespace-pre"
+            tabIndex={0}>
               {previewText}
             </pre>
           </div>
