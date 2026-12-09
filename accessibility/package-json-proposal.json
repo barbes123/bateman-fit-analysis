@@ -1,0 +1,5 @@
+{
+  "scripts": {
+    "test:a11y": "playwright test --config=accessibility/playwright.config.ts"
+  }
+}
