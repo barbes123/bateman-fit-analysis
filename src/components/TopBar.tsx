@@ -24,7 +24,7 @@ interface TopBarProps {
 const MODES: { id: AnalysisMode; label: string; title: string }[] = [
   { id: 'drain', label: 'Drain', title: 'Experimental histogram only (no fitting)' },
   { id: 'single', label: 'Single', title: 'Fit single experimental histogram' },
-  { id: 'map', label: 'Map', title: 'Process multiple histograms as a 3D map' },
+  { id: 'map', label: 'Map', title: 'Scan model parameters against the experimental histogram' },
 ];
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -86,7 +86,8 @@ export const TopBar: React.FC<TopBarProps> = ({
             className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium bg-gradient-to-b from-[#3c6591] to-[#2d5077] hover:from-[#4774a5] hover:to-[#355d89] border border-[#5681ae] rounded-[3px] shadow-xs transition-colors whitespace-nowrap cursor-pointer"
           >
             <FolderOpen className="w-3.5 h-3.5 text-sky-100" aria-hidden="true" />
-            <span>{mode === 'map' ? 'Load Multi-Data...' : 'Load Data...'}</span>
+            {/* <span>{mode === 'map' ? 'Load Multi-Data...' : 'Load Data...'}</span> */}
+            <span>Load Data</span>
           </button>
 
           <button

@@ -1,7 +1,5 @@
 import {
   HistogramDataset,
-  MapDataset,
-  MapSliceDataset,
   RawHistogramBin,
 } from '../types/analysis';
 import { PhysicsModels } from './PhysicsModels';
@@ -294,24 +292,6 @@ export const DataManager = {
   },
 
   /**
-   * Apply bin-width resolution across all slices in a MapDataset (affecting only
-   * single-column slices without explicit time coordinates).
-   */
-  resolveMapBinWidth(mapDataset: MapDataset, binWidthSeconds: number): MapDataset {
-    let changed = false;
-    const nextSlices = mapDataset.slices.map((slice) => {
-      const resolved = this.resolveBinWidth(slice.dataset, binWidthSeconds);
-      if (resolved !== slice.dataset) {
-        changed = true;
-        return { ...slice, dataset: resolved };
-      }
-      return slice;
-    });
-
-    return changed ? { ...mapDataset, slices: nextSlices } : mapDataset;
-  },
-
-  /**
    * Export current dataset as ROOT-style ASCII text.
    */
   serializeToRootAscii(dataset: HistogramDataset): string {
@@ -325,114 +305,4 @@ export const DataManager = {
     return lines.join('\n');
   },
 
-  /**
-   * Create a realistic multi-histogram dataset (16 energy-gated decay spectra)
-   * for 3D mapping visualization and batch Bateman analysis.
-   */
-  createDummyMapDataset(uncertaintyFloor = DEFAULT_UNCERTAINTY_FLOOR): MapDataset {
-    const totalPoints = 1024;
-    const baseBinWidth = 0.02;
-    const rebinRef = 2;
-    const sliceCount = 16;
-    const slices: MapSliceDataset[] = [];
-
-    const centers = new Array<number>(totalPoints);
-    for (let i = 0; i < totalPoints; i++) {
-      centers[i] = (i + 0.5) * baseBinWidth;
-    }
-
-    for (let sIdx = 0; sIdx < sliceCount; sIdx++) {
-      const scanValue = 400 + sIdx * 50;
-      const rand = createSeededRandom(20261207 + sIdx * 97);
-
-      const z1 = (scanValue - 750) / 140;
-      const z2 = (scanValue - 980) / 90;
-      const amplitudeScale =
-        0.28 + 0.85 * Math.exp(-0.5 * z1 * z1) + 0.32 * Math.exp(-0.5 * z2 * z2);
-
-      const rawParams = {
-        T12: 2.5 + 0.15 * Math.sin(sIdx * 0.4),
-        P: (1580.0 * amplitudeScale) / rebinRef,
-        B: 10.0 / rebinRef + sIdx * 0.15,
-        Tbeam: 5.0,
-        Tbg: 0.0,
-      };
-
-      const expected = PhysicsModels.bateman1Iso(centers, rawParams).total;
-      const bins: RawHistogramBin[] = new Array<RawHistogramBin>(totalPoints);
-
-      for (let i = 0; i < totalPoints; i++) {
-        const counts = samplePoisson(expected[i], rand);
-        bins[i] = Object.freeze({
-          x: centers[i],
-          y: counts,
-          err: computePoissonError(counts, uncertaintyFloor),
-          hasExplicitError: false,
-          width: baseBinWidth,
-        });
-      }
-
-      const sliceName = `gate_${scanValue}keV.txt`;
-      slices.push({
-        id: `slice-${sIdx + 1}`,
-        label: `${scanValue} keV`,
-        scanValue,
-        dataset: Object.freeze({
-          fileName: sliceName,
-          sourceFormat: 'synthetic-demo',
-          hasExplicitTime: true,
-          bins: Object.freeze(bins),
-          baseBinWidth,
-          totalPoints,
-          xMin: 0,
-          xMax: totalPoints * baseBinWidth,
-        }),
-      });
-    }
-
-    return {
-      name: 'example_gamma_gated_map (16 spectra)',
-      scanAxisLabel: 'Gate Energy [keV]',
-      slices,
-    };
-  },
-
-  /**
-   * Build a MapDataset from multiple user-uploaded ROOT TH1F ASCII files.
-   */
-  async parseMultiFileMap(
-    files: FileList,
-    uncertaintyFloor = DEFAULT_UNCERTAINTY_FLOOR,
-    binWidthSeconds = DEFAULT_BIN_WIDTH_SECONDS
-  ): Promise<MapDataset> {
-    const fileArray = Array.from(files).sort((a, b) =>
-      a.name.localeCompare(b.name, undefined, { numeric: true })
-    );
-    const slices: MapSliceDataset[] = [];
-
-    for (let i = 0; i < fileArray.length; i++) {
-      const f = fileArray[i];
-      const text = await f.text();
-      const parsed = this.parseRootAscii(
-        text,
-        f.name,
-        uncertaintyFloor,
-        binWidthSeconds
-      );
-      const numericMatch = f.name.match(/(\d+(?:\.\d+)?)/);
-      const scanValue = numericMatch ? Number(numericMatch[1]) : i + 1;
-      slices.push({
-        id: `upload-${i + 1}`,
-        label: f.name,
-        scanValue,
-        dataset: parsed,
-      });
-    }
-
-    return {
-      name: `${slices.length} loaded histograms`,
-      scanAxisLabel: 'Histogram Index / Gate',
-      slices,
-    };
-  },
 };

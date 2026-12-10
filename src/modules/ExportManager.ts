@@ -6,8 +6,6 @@ import {
   FitResult,
   HistogramDataset,
   IncompleteBinPolicy,
-  MapEvaluationResult,
-  MapViewOptions,
   ParameterState,
   PhysicsModelDefinition,
   PlotVisibilityOptions,
@@ -22,7 +20,6 @@ export interface ExportContext {
   rawDataset: HistogramDataset;
   rebinnedHistogram: RebinnedHistogram;
   fitResult: FitResult;
-  mapResult: MapEvaluationResult;
   model: PhysicsModelDefinition;
   parameters: ParameterState[];
   unit: TimeUnitId;
@@ -35,7 +32,6 @@ export interface ExportContext {
   fitMinSeconds: number;
   fitMaxSeconds: number;
   viewOptions: PlotVisibilityOptions;
-  mapOptions: MapViewOptions;
 }
 
 export interface ExportTargetMeta {
@@ -102,6 +98,7 @@ export const ExportManager = {
     return {
       version: 4,
       exportedAt: new Date().toISOString(),
+      filename: ctx.rawDataset.fileName,
       mode: ctx.mode,
       unit: ctx.unit,
       binWidthValue: ctx.binWidthValue,
@@ -169,7 +166,6 @@ export const ExportManager = {
         uncertaintyFloor: ctx.uncertaintyFloor,
         incompleteBinPolicy: ctx.incompleteBinPolicy,
         viewOptions: ctx.viewOptions,
-        mapOptions: ctx.mapOptions,
       },
     };
   },
@@ -180,16 +176,8 @@ export const ExportManager = {
     ctx: ExportContext
   ): { content: string; fileName: string; mimeType: string } {
     const unitSymbol = UnitManager.getSymbol(ctx.unit);
-    const activeFitResult =
-      ctx.mode === 'map' && ctx.mapResult.slices.length > 0
-        ? (ctx.mapResult.slices[ctx.mapOptions.selectedSliceIndex] ?? ctx.mapResult.slices[0])
-            .fitResult
-        : ctx.fitResult;
-    const activeRebinned =
-      ctx.mode === 'map' && ctx.mapResult.slices.length > 0
-        ? (ctx.mapResult.slices[ctx.mapOptions.selectedSliceIndex] ?? ctx.mapResult.slices[0])
-            .rebinned
-        : ctx.rebinnedHistogram;
+    const activeFitResult = ctx.fitResult;
+    const activeRebinned = ctx.rebinnedHistogram;
 
     const baseName = ctx.rawDataset.fileName.replace(/\.[^.]+$/, '');
     const ext = format === 'json' ? 'json' : 'csv';
@@ -381,19 +369,6 @@ export const ExportManager = {
           message: activeFitResult.message,
           parameters: paramRows,
           statistics,
-          mapSlices:
-            ctx.mode === 'map'
-              ? ctx.mapResult.slices.map((s) => ({
-                  sliceId: s.sliceId,
-                  label: s.label,
-                  scanValue: s.scanValue,
-                  totalCounts: s.totalCounts,
-                  peakCounts: s.peakCounts,
-                  chi2: s.fitResult.statistics.chi2,
-                  dof: s.fitResult.statistics.dof,
-                  reducedChi2: s.fitResult.statistics.reducedChi2,
-                }))
-              : undefined,
         };
         return {
           content: JSON.stringify(payload, null, 2),
@@ -580,7 +555,7 @@ export const ExportManager = {
     if (format === 'json') {
       return {
         content: JSON.stringify(snapshot, null, 2),
-        fileName: `bateman_config_${ctx.mode}_${ctx.model.id}.${ext}`,
+        fileName: `${baseName}_bateman_config_${ctx.mode}_${ctx.model.id}.${ext}`,
         mimeType,
       };
     }
@@ -639,7 +614,7 @@ export const ExportManager = {
     ]);
     return {
       content: toCsv(headers, csvRows),
-      fileName: `bateman_config_${ctx.mode}_${ctx.model.id}.${ext}`,
+      fileName: `${baseName}_bateman_config_${ctx.mode}_${ctx.model.id}.${ext}`,
       mimeType,
     };
   },

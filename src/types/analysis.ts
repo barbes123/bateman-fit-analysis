@@ -174,55 +174,9 @@ export type CenterTabId =
   | 'residuals'
   | 'covariance'
   | 'correlation'
-  | 'map-3d'
-  | 'slice-fit'
-  | 'parameter-map'
   | 'chi2-scan';
 
 export type DrainPlotStyle = 'markers' | 'step';
-
-export type MapPlotType = 'surface' | 'heatmap' | 'waterfall';
-
-export type MapZMetric = 'data' | 'model' | 'residuals';
-
-export type MapColorscale = 'Viridis' | 'Cividis' | 'YlGnBu' | 'Plasma';
-
-export interface MapViewOptions {
-  plotType: MapPlotType;
-  zMetric: MapZMetric;
-  colorscale: MapColorscale;
-  selectedSliceIndex: number;
-}
-
-export interface MapSliceDataset {
-  id: string;
-  label: string;
-  scanValue: number;
-  dataset: HistogramDataset;
-}
-
-export interface MapDataset {
-  name: string;
-  scanAxisLabel: string;
-  slices: MapSliceDataset[];
-}
-
-export interface MapSliceEvaluation {
-  sliceId: string;
-  label: string;
-  scanValue: number;
-  rebinned: RebinnedHistogram;
-  fitResult: FitResult;
-  totalCounts: number;
-  peakCounts: number;
-}
-
-export interface MapEvaluationResult {
-  slices: MapSliceEvaluation[];
-  meanReducedChi2: number;
-  maxCounts: number;
-  processedCount: number;
-}
 
 export interface Chi2ScanAxis {
   name: string;
@@ -232,21 +186,8 @@ export interface Chi2ScanAxis {
   values: number[];
 }
 
-export interface Chi2ScanSliceResult {
-  sliceId: string;
-  label: string;
-  /** Flat row-major grid values. The last scan axis changes fastest. */
-  chi2: Float64Array;
-  /** Delta from the single global minimum across every slice and grid point. */
-  deltaChi2: Float64Array;
-  /** Profile-fit values for each non-scanned free parameter, indexed by grid point. */
-  optimizedValues?: Record<string, Float64Array>;
-}
-
 export interface Chi2ScanMinimum {
   chi2: number;
-  sliceIndex: number;
-  sliceId: string;
   gridIndex: number;
   parameterValues: Record<string, number>;
   optimizedValues?: Record<string, number>;
@@ -257,7 +198,12 @@ export interface Chi2ScanResult {
   axes: Chi2ScanAxis[];
   dimensions: number;
   gridShape: number[];
-  slices: Chi2ScanSliceResult[];
+  /** Flat row-major χ² values; the last scan axis changes fastest. */
+  chi2: Float64Array;
+  /** Δχ² relative to the minimum across the complete parameter grid. */
+  deltaChi2: Float64Array;
+  /** Profile-fit values for each non-scanned free parameter, indexed by grid point. */
+  optimizedValues?: Record<string, Float64Array>;
   globalMinimum: Chi2ScanMinimum | null;
   /** Confidence thresholds are defined centrally for one, two, and three dimensions. */
   confidenceThresholds: Array<{ sigma: 1 | 2 | 3; deltaChi2: number }>;
@@ -273,7 +219,6 @@ export interface Chi2ScanProgress {
   completedEvaluations: number;
   totalEvaluations: number;
   gridIndex: number;
-  sliceIndex: number;
   optimizationIteration?: number;
   maxIterations?: number;
   chi2?: number;
@@ -359,6 +304,7 @@ export interface AnalysisConfigSnapshot {
   };
   parameters: ExportedParameterConfig[];
   viewOptions: PlotVisibilityOptions;
+  filename?: string;
   displaySettings?: {
     unit: TimeUnitId;
     binWidthValue: number;
@@ -367,7 +313,6 @@ export interface AnalysisConfigSnapshot {
     uncertaintyFloor: number;
     incompleteBinPolicy: IncompleteBinPolicy;
     viewOptions: PlotVisibilityOptions;
-    mapOptions?: MapViewOptions;
   };
 }
 

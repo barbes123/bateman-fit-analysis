@@ -10,7 +10,6 @@ import {
   estimateChi2Scan,
   runChi2Scan,
 } from './Chi2ScanEngine';
-import type { Chi2ScanSliceInput } from './Chi2ScanEngine';
 import { evaluateChiSquare, prepareChiSquareData } from './ChiSquare';
 
 function parameter(
@@ -68,11 +67,7 @@ function constantModel(expression: (values: Record<string, number>) => number): 
   };
 }
 
-function slice(sliceId: string, values: number[]): Chi2ScanSliceInput {
-  return { sliceId, label: sliceId, histogram: histogram(values) };
-}
-
-test('one-dimensional fixed scans include both endpoints and share the global minimum across slices', async () => {
+test('one-dimensional fixed scans include the exact endpoint and derive Δχ² from the full grid minimum', async () => {
   const scanParameter = parameter('p', {
     scan: true,
     min: 0,
@@ -80,7 +75,7 @@ test('one-dimensional fixed scans include both endpoints and share the global mi
     scanStep: 2,
   });
   const result = await runChi2Scan(
-    [slice('low', [1, 1]), slice('high', [5, 5])],
+    histogram([5, 5]),
     constantModel((values) => values.p),
     [scanParameter],
     { optimizeMap: false }
@@ -89,16 +84,15 @@ test('one-dimensional fixed scans include both endpoints and share the global mi
   assert.deepEqual(result.axes[0].values, [0, 2, 4, 5]);
   assert.deepEqual(result.gridShape, [4]);
   assert.equal(result.totalGridPoints, 4);
-  assert.deepEqual(Array.from(result.slices[0].chi2), [2, 2, 18, 32]);
-  assert.deepEqual(Array.from(result.slices[1].chi2), [50, 18, 2, 0]);
-  assert.equal(result.globalMinimum?.sliceId, 'high');
+  assert.equal(result.totalEvaluations, 4);
+  assert.deepEqual(Array.from(result.chi2), [50, 18, 2, 0]);
+  assert.deepEqual(Array.from(result.deltaChi2), [50, 18, 2, 0]);
   assert.equal(result.globalMinimum?.gridIndex, 3);
   assert.equal(result.globalMinimum?.chi2, 0);
-  assert.equal(result.slices[0].deltaChi2[0], 2);
-  assert.equal(result.slices[1].deltaChi2[3], 0);
+  assert.deepEqual(result.globalMinimum?.parameterValues, { p: 5 });
 });
 
-test('two- and three-dimensional scans use a dimension-independent flat grid', async () => {
+test('two-, three-, and higher-dimensional scans use a dimension-independent flat grid', async () => {
   const model = constantModel((values) =>
     Object.values(values).reduce((sum, value) => sum + value, 0)
   );
@@ -107,11 +101,11 @@ test('two- and three-dimensional scans use a dimension-independent flat grid', a
     parameter('b', { scan: true, min: 0, max: 2, scanStep: 1 }),
   ];
   const twoDResult = await runChi2Scan(
-    [slice('two-d', [2, 2])], model, twoDimensional, { optimizeMap: false }
+    histogram([2, 2]), model, twoDimensional, { optimizeMap: false }
   );
   assert.equal(twoDResult.dimensions, 2);
   assert.deepEqual(twoDResult.gridShape, [3, 3]);
-  assert.equal(twoDResult.slices[0].chi2.length, 9);
+  assert.equal(twoDResult.chi2.length, 9);
   assert.equal(twoDResult.confidenceThresholds[0].deltaChi2, 2.3);
 
   const threeDimensional = [
@@ -119,11 +113,11 @@ test('two- and three-dimensional scans use a dimension-independent flat grid', a
     parameter('c', { scan: true, min: 0, max: 2, scanStep: 1 }),
   ];
   const threeDResult = await runChi2Scan(
-    [slice('three-d', [3, 3])], model, threeDimensional, { optimizeMap: false }
+    histogram([3, 3]), model, threeDimensional, { optimizeMap: false }
   );
   assert.equal(threeDResult.dimensions, 3);
   assert.deepEqual(threeDResult.gridShape, [3, 3, 3]);
-  assert.equal(threeDResult.slices[0].chi2.length, 27);
+  assert.equal(threeDResult.chi2.length, 27);
   assert.equal(threeDResult.confidenceThresholds[0].deltaChi2, 3.53);
 
   const fourDimensional = [
@@ -131,14 +125,14 @@ test('two- and three-dimensional scans use a dimension-independent flat grid', a
     parameter('d', { scan: true, min: 0, max: 1, scanStep: 1 }),
   ];
   const fourDResult = await runChi2Scan(
-    [slice('four-d', [3, 3])], model, fourDimensional, { optimizeMap: false }
+    histogram([3, 3]), model, fourDimensional, { optimizeMap: false }
   );
   assert.equal(fourDResult.dimensions, 4);
   assert.deepEqual(fourDResult.gridShape, [3, 3, 3, 2]);
-  assert.equal(fourDResult.slices[0].chi2.length, 54);
+  assert.equal(fourDResult.chi2.length, 54);
 });
 
-test('profile scans optimize nuisance parameters independently for each slice', async () => {
+test('profile scans optimize nuisance parameters at each point and report profile results separately', async () => {
   const scanParameter = parameter('scan', {
     scan: true,
     min: 0,
@@ -155,41 +149,42 @@ test('profile scans optimize nuisance parameters independently for each slice', 
   const activeParameters = [scanParameter, nuisance];
   const before = activeParameters.map((item) => ({ ...item }));
   const result = await runChi2Scan(
-    [slice('slice-a', [3, 3]), slice('slice-b', [5, 5])],
+    histogram([5, 5]),
     constantModel((values) => values.scan + values.nuisance),
     activeParameters,
     { optimizeMap: true, yieldControl: async () => undefined }
   );
 
   assert.equal(result.mode, 'profile');
-  assert.ok(result.slices[0].chi2[0] < 1e-6);
-  assert.ok(result.slices[1].chi2[0] < 1e-6);
-  assert.ok(Math.abs(result.slices[0].optimizedValues!.nuisance[0] - 3) < 1e-3);
-  assert.ok(Math.abs(result.slices[1].optimizedValues!.nuisance[0] - 5) < 1e-3);
+  assert.ok(result.chi2.every((value) => value < 1e-6));
+  assert.ok(result.optimizedValues);
+  assert.ok(Math.abs(result.optimizedValues!.nuisance[0] - 5) < 1e-3);
   assert.ok(result.globalMinimum && result.globalMinimum.chi2 < 1e-6);
   assert.deepEqual(activeParameters, before);
 });
 
-test('fixed scans leave non-scanned parameters at their active values', async () => {
+test('fixed scans leave non-scanned parameters at their active values and omit profile values', async () => {
   const active = [
     parameter('scan', { scan: true, min: 0, max: 0, scanStep: 1 }),
     parameter('fixed', { value: 1, initialValue: 1, fit: true }),
   ];
   const result = await runChi2Scan(
-    [slice('fixed', [3, 3])],
+    histogram([3, 3]),
     constantModel((values) => values.scan + values.fixed),
     active,
     { optimizeMap: false }
   );
-  assert.deepEqual(Array.from(result.slices[0].chi2), [8]);
+  assert.deepEqual(Array.from(result.chi2), [8]);
+  assert.equal(result.mode, 'fixed');
+  assert.equal(result.optimizedValues, undefined);
   assert.equal(active[1].value, 1);
 });
 
-test('scan progress and cancellation return a marked partial result', async () => {
+test('cancelled fixed scans retain partial χ² values but expose no global minimum or Δχ²', async () => {
   let cancelled = false;
   const progress: number[] = [];
   const result = await runChi2Scan(
-    [slice('one', [0]), slice('two', [0])],
+    histogram([0]),
     constantModel((values) => values.p),
     [parameter('p', { scan: true, min: 0, max: 10, scanStep: 1 })],
     {
@@ -207,15 +202,17 @@ test('scan progress and cancellation return a marked partial result', async () =
   assert.deepEqual(progress, [1, 2, 3]);
   assert.equal(result.status, 'cancelled');
   assert.equal(result.completedEvaluations, 3);
-  assert.equal(result.slices[1].chi2[0], 0);
-  assert.ok(Number.isNaN(result.slices[1].chi2[1]));
+  assert.deepEqual(Array.from(result.chi2.slice(0, 3)), [0, 1, 4]);
+  assert.ok(Number.isNaN(result.chi2[3]));
+  assert.ok(Array.from(result.deltaChi2).every(Number.isNaN));
+  assert.equal(result.globalMinimum, null);
 });
 
-test('profile optimization observes cancellation during an optimizer run', async () => {
+test('profile optimization cancellation leaves the in-progress grid point incomplete', async () => {
   let cancelled = false;
   let observedIteration = false;
   const result = await runChi2Scan(
-    [slice('profile', [25, 25, 25])],
+    histogram([25, 25, 25]),
     constantModel((values) => values.scan + values.nuisance * values.nuisance),
     [
       parameter('scan', { scan: true, min: 0, max: 0, scanStep: 1 }),
@@ -237,31 +234,40 @@ test('profile optimization observes cancellation during an optimizer run', async
 
   assert.equal(observedIteration, true);
   assert.equal(result.status, 'cancelled');
-  assert.equal(result.completedEvaluations, 1);
+  assert.equal(result.completedEvaluations, 0);
+  assert.ok(Number.isNaN(result.chi2[0]));
+  assert.ok(Number.isNaN(result.optimizedValues!.nuisance[0]));
+  assert.equal(result.globalMinimum, null);
 });
 
-test('estimate reports grid points times slice count and rejects invalid settings', () => {
+test('estimate reports one evaluation per grid point and rejects invalid settings', () => {
   const params = [
     parameter('a', { scan: true, min: 0, max: 4, scanStep: 2 }),
     parameter('b', { scan: true, min: 0, max: 2, scanStep: 1 }),
   ];
-  assert.deepEqual(estimateChi2Scan(params, 5), {
+  assert.deepEqual(estimateChi2Scan(params), {
     dimensions: 2,
     axisPointCounts: [3, 3],
     totalGridPoints: 9,
-    totalEvaluations: 45,
+    totalEvaluations: 9,
   });
-  assert.match(estimateChi2Scan([], 5).error ?? '', /Select at least one/);
+  assert.match(estimateChi2Scan([]).error ?? '', /Select at least one/);
 });
 
 test('fit statistics and fit optimizer use the same uncertainty floor as scans', async () => {
   const model = constantModel((values) => values.p);
-  const params = [parameter('p', { value: 0, scan: false })];
-  const data = histogram([1e-5], 1e-8);
+  const params = [parameter('p', { value: 0, scan: true, min: 0, max: 0 })];
+  const data: RebinnedHistogram = {
+    ...histogram([1e-5, 200], 1e-8),
+    err: [1e-8, 1],
+    inFitRange: [true, false],
+  };
   const preview = FittingEngine.evaluatePreview(data, model, params);
   const scanChi2 = evaluateChiSquare(prepareChiSquareData(data), model, { p: 0 });
   const fitChi2 = await FittingEngine.optimizeChi2(data, model, params);
+  const scan = await runChi2Scan(data, model, params, { optimizeMap: false });
   assert.ok(Math.abs(preview.statistics.chi2 - 100) < 1e-10);
   assert.equal(preview.statistics.chi2, scanChi2);
   assert.equal(fitChi2.chi2, scanChi2);
+  assert.equal(scan.chi2[0], scanChi2);
 });

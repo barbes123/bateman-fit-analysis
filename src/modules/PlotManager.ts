@@ -3,8 +3,6 @@ import {
   FitResult,
   Chi2ScanMetric,
   Chi2ScanResult,
-  MapEvaluationResult,
-  MapViewOptions,
   PhysicsModelDefinition,
   PlotVisibilityOptions,
   RebinnedHistogram,
@@ -41,12 +39,11 @@ export interface Chi2ConfidenceInterval {
 /** Return sampled/interpolated intervals relative to the scan's shared global minimum. */
 export function getChi2ScanConfidenceIntervals(
   result: Chi2ScanResult,
-  sliceIndex: number,
   sigma: 1 | 2 | 3
 ): Chi2ConfidenceInterval[] {
   if (result.dimensions !== 1) return [];
   const axis = result.axes[0]?.values;
-  const delta = result.slices[sliceIndex]?.deltaChi2;
+  const delta = result.deltaChi2;
   const threshold = result.confidenceThresholds.find((entry) => entry.sigma === sigma)?.deltaChi2;
   if (!axis || !delta || threshold === undefined) return [];
 
@@ -739,247 +736,20 @@ export const PlotManager = {
     return { data: [trace], layout };
   },
 
-  /**
-   * Build 3D Map figure (Surface, 2D Heatmap, or 3D Waterfall) for multi-histogram mapping.
-   */
-  buildMap3DFigure(
-    mapResult: MapEvaluationResult,
-    scanAxisLabel: string,
-    unit: TimeUnitId,
-    mapOptions: MapViewOptions,
-    residualMode: ResidualMode
-  ): { data: Data[]; layout: Partial<Layout> } {
-    const unitSymbol = UnitManager.getSymbol(unit);
-    const slices = mapResult.slices;
-    if (slices.length === 0) {
-      return { data: [], layout: { title: { text: 'No histograms loaded' } } };
-    }
-
-    const xGrid = slices[0].rebinned.x;
-    const yGrid = slices.map((s) => s.scanValue);
-
-    const zTitle =
-      mapOptions.zMetric === 'model'
-        ? 'Theoretical Model'
-        : mapOptions.zMetric === 'residuals'
-          ? getResidualAxisTitle(residualMode)
-          : 'Counts';
-
-    const zMatrix: number[][] = slices.map((slice) => {
-      if (mapOptions.zMetric === 'model') {
-        return slice.fitResult.binEval.total;
-      }
-      if (mapOptions.zMetric === 'residuals') {
-        return computeResiduals(
-          slice.rebinned,
-          slice.fitResult.binEval.total,
-          residualMode
-        );
-      }
-      return slice.rebinned.y;
-    });
-
-    if (mapOptions.plotType === 'heatmap') {
-      const trace: Data = {
-        x: xGrid,
-        y: yGrid,
-        z: zMatrix,
-        type: 'heatmap',
-        colorscale: mapOptions.colorscale,
-        colorbar: { title: { text: zTitle, side: 'right' } },
-        hovertemplate: `t: %{x:.4g} ${unitSymbol}<br>${scanAxisLabel}: %{y}<br>${zTitle}: %{z:.2f}<extra></extra>`,
-      };
-
-      return {
-        data: [trace],
-        layout: {
-          autosize: true,
-          margin: { l: 72, r: 24, t: 36, b: 54 },
-          paper_bgcolor: '#ffffff',
-          plot_bgcolor: '#ffffff',
-          title: {
-            text: `2D Intensity Map — ${zTitle} vs Time & ${scanAxisLabel}`,
-            font: { size: 13.5, color: '#1e293b' },
-          },
-          xaxis: {
-            title: { text: `Time <i>t</i> [${unitSymbol}]` },
-            showline: true,
-            mirror: true,
-            linecolor: '#475569',
-          },
-          yaxis: {
-            title: { text: scanAxisLabel },
-            showline: true,
-            mirror: true,
-            linecolor: '#475569',
-          },
-        },
-      };
-    }
-
-    if (mapOptions.plotType === 'waterfall') {
-      const traces: Data[] = slices.map((slice, idx) => {
-        const isSelected = idx === mapOptions.selectedSliceIndex;
-        return {
-          x: slice.rebinned.x,
-          y: slice.rebinned.x.map(() => slice.scanValue),
-          z: zMatrix[idx],
-          type: 'scatter3d',
-          mode: 'lines',
-          name: slice.label,
-          line: {
-            color: isSelected ? '#dc2626' : '#2563eb',
-            width: isSelected ? 4.5 : 2,
-          },
-          opacity: isSelected ? 1 : 0.72,
-          hovertemplate: `Slice: ${slice.label}<br>t: %{x:.4g} ${unitSymbol}<br>${zTitle}: %{z:.2f}<extra></extra>`,
-        };
-      });
-
-      return {
-        data: traces,
-        layout: {
-          autosize: true,
-          margin: { l: 10, r: 10, t: 36, b: 10 },
-          paper_bgcolor: '#ffffff',
-          showlegend: false,
-          title: {
-            text: `3D Waterfall Map — ${zTitle} (${slices.length} spectra)`,
-            font: { size: 13.5, color: '#1e293b' },
-          },
-          scene: {
-            xaxis: { title: { text: `Time [${unitSymbol}]` } },
-            yaxis: { title: { text: scanAxisLabel } },
-            zaxis: { title: { text: zTitle } },
-            camera: { eye: { x: 1.55, y: -1.65, z: 0.95 } },
-          },
-        },
-      };
-    }
-
-    // Default: 3D Surface
-    const surfaceTrace: Data = {
-      x: xGrid,
-      y: yGrid,
-      z: zMatrix,
-      type: 'surface',
-      colorscale: mapOptions.colorscale,
-      colorbar: { title: { text: zTitle, side: 'right' } },
-      hovertemplate: `t: %{x:.4g} ${unitSymbol}<br>${scanAxisLabel}: %{y}<br>${zTitle}: %{z:.2f}<extra></extra>`,
-    };
-
-    return {
-      data: [surfaceTrace],
-      layout: {
-        autosize: true,
-        margin: { l: 12, r: 12, t: 36, b: 12 },
-        paper_bgcolor: '#ffffff',
-        title: {
-          text: `3D Decay Surface Map — ${zTitle} (${slices.length} histograms)`,
-          font: { size: 13.5, color: '#1e293b' },
-        },
-        scene: {
-          xaxis: { title: { text: `Time [${unitSymbol}]` } },
-          yaxis: { title: { text: scanAxisLabel } },
-          zaxis: { title: { text: zTitle } },
-          camera: { eye: { x: 1.5, y: -1.6, z: 0.95 } },
-        },
-      },
-    };
-  },
-
-  /**
-   * Build multi-histogram summary profile (Peak Counts & Reduced Chi2 vs Scan Coordinate).
-   */
-  buildParameterMapFigure(
-    mapResult: MapEvaluationResult,
-    scanAxisLabel: string
-  ): { data: Data[]; layout: Partial<Layout> } {
-    const scanVals = mapResult.slices.map((s) => s.scanValue);
-    const peakCounts = mapResult.slices.map((s) => s.peakCounts);
-    const totalCounts = mapResult.slices.map((s) => s.totalCounts);
-
-    const traces: Data[] = [
-      {
-        x: scanVals,
-        y: peakCounts,
-        type: 'scatter',
-        mode: 'lines+markers',
-        name: 'Peak Bin Counts',
-        line: { color: '#1d4ed8', width: 2 },
-        marker: { size: 6, color: '#1d4ed8' },
-        yaxis: 'y',
-      },
-      {
-        x: scanVals,
-        y: totalCounts,
-        type: 'scatter',
-        mode: 'lines+markers',
-        name: 'Integrated Counts',
-        line: { color: '#16a34a', width: 2, dash: 'dash' },
-        marker: { size: 5.5, color: '#16a34a' },
-        yaxis: 'y2',
-      },
-    ];
-
-    const layout: Partial<Layout> = {
-      autosize: true,
-      margin: { l: 64, r: 68, t: 36, b: 52 },
-      paper_bgcolor: '#ffffff',
-      plot_bgcolor: '#ffffff',
-      title: {
-        text: `Histogram Yield Profile vs ${scanAxisLabel}`,
-        font: { size: 13.5, color: '#1e293b' },
-      },
-      legend: {
-        x: 0.02,
-        y: 0.97,
-        bgcolor: 'rgba(255,255,255,0.92)',
-        bordercolor: '#cbd5e1',
-        borderwidth: 1,
-      },
-      xaxis: {
-        title: { text: scanAxisLabel },
-        showline: true,
-        mirror: true,
-        linecolor: '#475569',
-        gridcolor: '#e2e8f0',
-      },
-      yaxis: {
-        title: { text: 'Peak Counts / Bin', font: { color: '#1d4ed8' } },
-        showline: true,
-        linecolor: '#475569',
-        gridcolor: '#e2e8f0',
-        rangemode: 'tozero',
-      },
-      yaxis2: {
-        title: { text: 'Integrated Counts', font: { color: '#16a34a' } },
-        overlaying: 'y',
-        side: 'right',
-        showline: true,
-        linecolor: '#475569',
-        rangemode: 'tozero',
-      },
-    };
-
-    return { data: traces, layout };
-  },
 };
 
 export function buildChi2Scan1DFigure(
   result: Chi2ScanResult,
-  sliceIndex: number,
   metric: Chi2ScanMetric,
   confidenceSigma: 1 | 2 | 3,
   unit: TimeUnitId
 ): { data: Data[]; layout: Partial<Layout> } {
   const axis = result.axes[0];
-  const slice = result.slices[sliceIndex];
-  if (!axis || !slice || result.dimensions !== 1) {
+  if (!axis || result.dimensions !== 1) {
     return { data: [], layout: { title: { text: 'No 1D χ² scan data' } } };
   }
   const xValues = axis.values.map((value) => scanDisplayValue(result, 0, value, unit));
-  const yValues = Array.from(metric === 'chi2' ? slice.chi2 : slice.deltaChi2);
+  const yValues = Array.from(metric === 'chi2' ? result.chi2 : result.deltaChi2);
   const reference = metric === 'chi2' ? result.globalMinimum?.chi2 : 0;
   const shapes: Partial<Shape>[] = [];
 
@@ -989,7 +759,7 @@ export function buildChi2Scan1DFigure(
       : threshold.sigma === 2
         ? 'rgba(37,99,235,0.08)'
         : 'rgba(124,58,237,0.05)';
-    for (const interval of getChi2ScanConfidenceIntervals(result, sliceIndex, threshold.sigma)) {
+    for (const interval of getChi2ScanConfidenceIntervals(result, threshold.sigma)) {
       shapes.push({
         type: 'rect', xref: 'x', yref: 'paper',
         x0: scanDisplayValue(result, 0, interval.min, unit),
@@ -1037,7 +807,7 @@ export function buildChi2Scan1DFigure(
     marker: { size: 5, color: '#1d4ed8' },
     hovertemplate: `${axis.label}: %{x:.5g}<br>${metric === 'chi2' ? 'χ²' : 'Δχ²'}: %{y:.6g}<extra></extra>`,
   }];
-  if (result.globalMinimum?.sliceIndex === sliceIndex) {
+  if (result.globalMinimum) {
     const index = result.globalMinimum.gridIndex;
     data.push({
       type: 'scatter', mode: 'markers', name: 'Global minimum',
@@ -1053,7 +823,7 @@ export function buildChi2Scan1DFigure(
     layout: {
       autosize: true, margin: { l: 68, r: 22, t: 42, b: 62 },
       paper_bgcolor: '#ffffff', plot_bgcolor: '#ffffff',
-      title: { text: `${metric === 'chi2' ? 'χ²' : 'Δχ²'} Scan — ${slice.label}`, font: { size: 14, color: '#1e293b' } },
+      title: { text: `${metric === 'chi2' ? 'χ²' : 'Δχ²'} Scan — ${axis.label}`, font: { size: 14, color: '#1e293b' } },
       showlegend: true, legend: { orientation: 'h', y: 1.08 },
       xaxis: { title: { text: `${axis.label} [${symbol}]` }, showline: true, mirror: true, linecolor: '#475569', gridcolor: '#e2e8f0' },
       yaxis: { title: { text: metric === 'chi2' ? 'χ²' : 'Δχ² (global reference)' }, showline: true, mirror: true, linecolor: '#475569', gridcolor: '#e2e8f0', rangemode: 'tozero' },
@@ -1064,13 +834,11 @@ export function buildChi2Scan1DFigure(
 
 export function buildChi2Scan2DFigure(
   result: Chi2ScanResult,
-  sliceIndex: number,
   metric: Chi2ScanMetric,
   confidenceSigma: 1 | 2 | 3,
   unit: TimeUnitId
 ): { data: Data[]; layout: Partial<Layout> } {
-  const slice = result.slices[sliceIndex];
-  if (!slice || result.dimensions !== 2) {
+  if (result.dimensions !== 2) {
     return { data: [], layout: { title: { text: 'No 2D χ² scan data' } } };
   }
   const xAxis = result.axes[0];
@@ -1079,7 +847,7 @@ export function buildChi2Scan2DFigure(
   const ny = yAxis.values.length;
   const x = xAxis.values.map((value) => scanDisplayValue(result, 0, value, unit));
   const y = yAxis.values.map((value) => scanDisplayValue(result, 1, value, unit));
-  const source = metric === 'chi2' ? slice.chi2 : slice.deltaChi2;
+  const source = metric === 'chi2' ? result.chi2 : result.deltaChi2;
   // Engine flattening is row-major with the last scan axis changing fastest.
   // Plotly heatmap rows are y values, so transpose while creating z.
   const z = Array.from({ length: ny }, (_, iy) =>
@@ -1096,7 +864,7 @@ export function buildChi2Scan2DFigure(
   }];
 
   for (const threshold of result.confidenceThresholds) {
-    const contour = buildContourCoordinates(x, y, slice.deltaChi2, nx, ny, threshold.deltaChi2);
+    const contour = buildContourCoordinates(x, y, result.deltaChi2, nx, ny, threshold.deltaChi2);
     data.push({
       type: 'scatter', mode: 'lines',
       name: `${threshold.sigma}σ Δχ² = ${threshold.deltaChi2}`,
@@ -1109,10 +877,10 @@ export function buildChi2Scan2DFigure(
       hoverinfo: 'skip',
     });
   }
-  if (result.globalMinimum?.sliceIndex === sliceIndex) {
+  if (result.globalMinimum) {
     data.push({
       type: 'scatter', mode: 'markers',
-      name: `Global minimum (${result.globalMinimum.sliceId})`,
+      name: 'Global minimum',
       x: [scanDisplayValue(result, 0, result.globalMinimum.parameterValues[xAxis.name], unit)],
       y: [scanDisplayValue(result, 1, result.globalMinimum.parameterValues[yAxis.name], unit)],
       marker: { symbol: 'x', size: 12, color: '#b91c1c', line: { width: 2 } },
@@ -1127,7 +895,7 @@ export function buildChi2Scan2DFigure(
     layout: {
       autosize: true, margin: { l: 80, r: 28, t: 42, b: 66 },
       paper_bgcolor: '#ffffff', plot_bgcolor: '#ffffff',
-      title: { text: `${metric === 'chi2' ? 'χ²' : 'Δχ²'} Scan — ${slice.label}`, font: { size: 14, color: '#1e293b' } },
+      title: { text: `${metric === 'chi2' ? 'χ²' : 'Δχ²'} Scan — ${xAxis.label} × ${yAxis.label}`, font: { size: 14, color: '#1e293b' } },
       xaxis: { title: { text: `${xAxis.label} [${xSymbol}]` }, showline: true, mirror: true, linecolor: '#475569', gridcolor: '#e2e8f0' },
       yaxis: { title: { text: `${yAxis.label} [${ySymbol}]` }, showline: true, mirror: true, linecolor: '#475569', gridcolor: '#e2e8f0' },
     },
@@ -1136,17 +904,15 @@ export function buildChi2Scan2DFigure(
 
 export function buildChi2Scan3DFigure(
   result: Chi2ScanResult,
-  sliceIndex: number,
   confidenceSigma: 1 | 2 | 3,
   unit: TimeUnitId
 ): { data: Data[]; layout: Partial<Layout> } {
-  const slice = result.slices[sliceIndex];
-  if (!slice || result.dimensions !== 3) {
+  if (result.dimensions !== 3) {
     return { data: [], layout: { title: { text: 'No 3D χ² scan data' } } };
   }
   const axes = result.axes;
   const [nx, ny, nz] = result.gridShape;
-  if (!axes[0] || !axes[1] || !axes[2] || slice.deltaChi2.length !== nx * ny * nz) {
+  if (!axes[0] || !axes[1] || !axes[2] || result.deltaChi2.length !== nx * ny * nz) {
     return { data: [], layout: { title: { text: 'Incomplete 3D χ² scan data' } } };
   }
   const x: number[] = [];
@@ -1160,7 +926,7 @@ export function buildChi2Scan3DFigure(
         x.push(scanDisplayValue(result, 0, axes[0].values[ix], unit));
         y.push(scanDisplayValue(result, 1, axes[1].values[iy], unit));
         z.push(scanDisplayValue(result, 2, axes[2].values[iz], unit));
-        values.push(Number.isFinite(slice.deltaChi2[index]) ? slice.deltaChi2[index] : null);
+        values.push(Number.isFinite(result.deltaChi2[index]) ? result.deltaChi2[index] : null);
       }
     }
   }
@@ -1193,7 +959,7 @@ export function buildChi2Scan3DFigure(
   }];
 
   const minimum = result.globalMinimum;
-  if (minimum?.sliceIndex === sliceIndex) {
+  if (minimum) {
     data.push({
       type: 'scatter3d', mode: 'markers', name: 'Global minimum',
       x: [scanDisplayValue(result, 0, minimum.parameterValues[axes[0].name], unit)],
@@ -1215,7 +981,7 @@ export function buildChi2Scan3DFigure(
       autosize: true, margin: { l: 0, r: 0, t: 42, b: 0 },
       paper_bgcolor: '#ffffff',
       title: {
-        text: `3D Δχ² Scan — ${slice.label}${hasVolumeGrid ? '' : ' (grid points)'}`,
+        text: `3D Δχ² Scan${hasVolumeGrid ? '' : ' (grid points)'}`,
         font: { size: 14, color: '#1e293b' },
       },
       showlegend: true, legend: { orientation: 'h', y: 1.08 },

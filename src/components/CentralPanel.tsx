@@ -5,9 +5,6 @@ import {
   Chi2ScanResult,
   CenterTabId,
   FitResult,
-  MapDataset,
-  MapEvaluationResult,
-  MapViewOptions,
   PhysicsModelDefinition,
   PlotVisibilityOptions,
   RebinnedHistogram,
@@ -31,10 +28,6 @@ interface CentralPanelProps {
   fileName: string;
   histogram: RebinnedHistogram;
   fitResult: FitResult;
-  mapDataset: MapDataset;
-  mapResult: MapEvaluationResult;
-  mapOptions: MapViewOptions;
-  onSelectSlice: (index: number) => void;
   model: PhysicsModelDefinition;
   unit: TimeUnitId;
   useFitRange: boolean;
@@ -60,11 +53,7 @@ const SINGLE_TABS: { id: CenterTabId; label: string }[] = [
 ];
 
 const MAP_TABS: { id: CenterTabId; label: string }[] = [
-  { id: 'map-3d', label: '3D Map' },
-  { id: 'slice-fit', label: 'Slice Fit' },
-  { id: 'parameter-map', label: 'Yield Profile' },
   { id: 'chi2-scan', label: 'χ² Scan' },
-  { id: 'data', label: 'Data' },
 ];
 
 export const CentralPanel: React.FC<CentralPanelProps> = ({
@@ -74,10 +63,6 @@ export const CentralPanel: React.FC<CentralPanelProps> = ({
   fileName,
   histogram,
   fitResult,
-  mapDataset,
-  mapResult,
-  mapOptions,
-  onSelectSlice,
   model,
   unit,
   useFitRange,
@@ -159,65 +144,26 @@ export const CentralPanel: React.FC<CentralPanelProps> = ({
     [fitResult.statistics.parameterNames, fitResult.statistics.correlationMatrix]
   );
 
-  const map3DFigure = useMemo(
-    () =>
-      PlotManager.buildMap3DFigure(
-        mapResult,
-        mapDataset.scanAxisLabel,
-        unit,
-        mapOptions,
-        viewOptions.residualMode
-      ),
-    [mapResult, mapDataset.scanAxisLabel, unit, mapOptions, viewOptions.residualMode]
-  );
-
-  const selectedSlice =
-    mapResult.slices[mapOptions.selectedSliceIndex] ?? mapResult.slices[0];
-
-  const sliceFitFigure = useMemo(() => {
-    if (!selectedSlice) {
-      return { data: [], layout: {} };
-    }
-    return PlotManager.buildMainAndResidualFigure(
-      selectedSlice.rebinned,
-      selectedSlice.fitResult,
-      model,
-      unit,
-      useFitRange,
-      fitMinDisplay,
-      fitMaxDisplay,
-      viewOptions
-    );
-  }, [selectedSlice, model, unit, useFitRange, fitMinDisplay, fitMaxDisplay, viewOptions]);
-
-  const parameterMapFigure = useMemo(
-    () => PlotManager.buildParameterMapFigure(mapResult, mapDataset.scanAxisLabel),
-    [mapResult, mapDataset.scanAxisLabel]
-  );
-
-  const scanSliceIndex = scanResult
-    ? Math.max(0, Math.min(mapOptions.selectedSliceIndex, scanResult.slices.length - 1))
-    : 0;
-  const selectedScanSlice = scanResult?.slices[scanSliceIndex];
   const scanFigure = useMemo(() => {
     if (!scanResult) return { data: [], layout: {} };
     if (scanResult.dimensions === 1) {
-      return buildChi2Scan1DFigure(scanResult, scanSliceIndex, scanMetric, confidenceSigma, unit);
+      return buildChi2Scan1DFigure(scanResult, scanMetric, confidenceSigma, unit);
     }
     if (scanResult.dimensions === 2) {
-      return buildChi2Scan2DFigure(scanResult, scanSliceIndex, scanMetric, confidenceSigma, unit);
+      return buildChi2Scan2DFigure(scanResult, scanMetric, confidenceSigma, unit);
     }
     if (scanResult.dimensions === 3) {
-      return buildChi2Scan3DFigure(scanResult, scanSliceIndex, confidenceSigma, unit);
+      return buildChi2Scan3DFigure(scanResult, confidenceSigma, unit);
     }
     return { data: [], layout: {} };
-  }, [scanResult, scanSliceIndex, scanMetric, confidenceSigma, unit]);
+  }, [scanResult, scanMetric, confidenceSigma, unit]);
 
   const selectedConfidenceThreshold = scanResult?.confidenceThresholds.find(
     (threshold) => threshold.sigma === confidenceSigma
   );
   const selectedConfidenceIntervals = scanResult && scanResult.dimensions === 1
-    ? getChi2ScanConfidenceIntervals(scanResult, scanSliceIndex, confidenceSigma)
+    && scanResult.status === 'complete'
+    ? getChi2ScanConfidenceIntervals(scanResult, confidenceSigma)
     : [];
   const genericPageSize = 100;
   const genericPageCount = scanResult
@@ -228,7 +174,7 @@ export const CentralPanel: React.FC<CentralPanelProps> = ({
   const genericPageEnd = scanResult
     ? Math.min(genericPageStart + genericPageSize, scanResult.totalGridPoints)
     : 0;
-  const genericRows = scanResult && selectedScanSlice && scanResult.dimensions > 3
+  const genericRows = scanResult && scanResult.dimensions > 3
     ? Array.from({ length: Math.max(0, genericPageEnd - genericPageStart) }, (_, offset) => {
         const gridIndex = genericPageStart + offset;
         let remainder = gridIndex;
@@ -241,10 +187,10 @@ export const CentralPanel: React.FC<CentralPanelProps> = ({
           gridIndex,
           parameterValues: scanResult.axes.map((axis, dimension) => axis.values[coordinates[dimension]]),
           optimizedValues: Object.fromEntries(
-            Object.entries(selectedScanSlice.optimizedValues ?? {}).map(([name, values]) => [name, values[gridIndex]])
+            Object.entries(scanResult.optimizedValues ?? {}).map(([name, values]) => [name, values[gridIndex]])
           ),
-          chi2: selectedScanSlice.chi2[gridIndex],
-          deltaChi2: selectedScanSlice.deltaChi2[gridIndex],
+          chi2: scanResult.chi2[gridIndex],
+          deltaChi2: scanResult.deltaChi2[gridIndex],
         };
       })
     : [];
@@ -389,71 +335,6 @@ export const CentralPanel: React.FC<CentralPanelProps> = ({
           </div>
         )}
 
-        {/* MAP MODE VIEWS */}
-        {mode === 'map' && effectiveTab === 'map-3d' && (
-          <div className="flex-1 min-h-[520px] w-full">
-            <PlotlyChart data={map3DFigure.data} layout={map3DFigure.layout} />
-          </div>
-        )}
-
-        {mode === 'map' && effectiveTab === 'slice-fit' && (
-          <div className="flex-1 min-h-[520px] flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-3 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-[3px] text-[12px]">
-              <div className="flex items-center gap-2">
-                <span className="font-medium text-slate-700">Slice:</span>
-                <strong className="font-mono-tabular text-slate-900">
-                  {selectedSlice?.label ?? '—'}
-                </strong>
-                <span className="text-slate-500">
-                  (χ² / ν = {selectedSlice?.fitResult.statistics.reducedChi2.toFixed(2) ?? '—'})
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={mapOptions.selectedSliceIndex <= 0}
-                  onClick={() =>
-                    onSelectSlice(Math.max(0, mapOptions.selectedSliceIndex - 1))
-                  }
-                  className="px-2 py-0.5 text-[11.5px] bg-white border border-slate-300 rounded-[2px] disabled:opacity-40 cursor-pointer hover:bg-slate-100"
-                >
-                  Prev
-                </button>
-                <span className="font-mono-tabular text-[11.5px] text-slate-700">
-                  {mapOptions.selectedSliceIndex + 1} / {mapResult.slices.length}
-                </span>
-                <button
-                  type="button"
-                  disabled={mapOptions.selectedSliceIndex >= mapResult.slices.length - 1}
-                  onClick={() =>
-                    onSelectSlice(
-                      Math.min(
-                        mapResult.slices.length - 1,
-                        mapOptions.selectedSliceIndex + 1
-                      )
-                    )
-                  }
-                  className="px-2 py-0.5 text-[11.5px] bg-white border border-slate-300 rounded-[2px] disabled:opacity-40 cursor-pointer hover:bg-slate-100"
-                >
-                  Next
-                </button>
-              </div>
-            </div>
-            <div className="flex-1 min-h-[470px] w-full">
-              <PlotlyChart data={sliceFitFigure.data} layout={sliceFitFigure.layout} />
-            </div>
-          </div>
-        )}
-
-        {mode === 'map' && effectiveTab === 'parameter-map' && (
-          <div className="flex-1 min-h-[520px] w-full">
-            <PlotlyChart
-              data={parameterMapFigure.data}
-              layout={parameterMapFigure.layout}
-            />
-          </div>
-        )}
-
         {mode === 'map' && effectiveTab === 'chi2-scan' && (
           <div className="flex-1 min-h-[520px] flex flex-col gap-2 overflow-auto">
             {!scanResult ? (
@@ -465,18 +346,6 @@ export const CentralPanel: React.FC<CentralPanelProps> = ({
               <>
                 <div className="flex flex-wrap items-center justify-between gap-2 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-[3px] text-[12px]">
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                    <label className="inline-flex items-center gap-1.5">
-                      <span className="font-medium text-slate-700">Map slice</span>
-                      <select
-                        value={scanSliceIndex}
-                        onChange={(event) => onSelectSlice(Number(event.target.value))}
-                        className="px-1.5 py-0.5 bg-white border border-slate-300 rounded-[2px] text-[11.5px]"
-                      >
-                        {scanResult.slices.map((slice, index) => (
-                          <option key={slice.sliceId} value={index}>{slice.label}</option>
-                        ))}
-                      </select>
-                    </label>
                     {scanResult.dimensions < 3 && (
                       <label className="inline-flex items-center gap-1.5">
                         <span className="font-medium text-slate-700">Plot</span>
@@ -518,14 +387,17 @@ export const CentralPanel: React.FC<CentralPanelProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 xl:grid-cols-2 gap-x-4 gap-y-1 px-2 py-1.5 border border-slate-200 rounded-[3px] text-[11.5px] text-slate-700">
-                  <span>Selected slice: <strong className="text-slate-900">{selectedScanSlice?.label ?? '—'}</strong></span>
                   <span>Global minimum χ²: <strong className="font-mono-tabular text-slate-900">{scanResult.globalMinimum?.chi2.toPrecision(7) ?? '—'}</strong></span>
-                  <span>Global minimum slice: <strong className="text-slate-900">{scanResult.globalMinimum?.sliceId ?? '—'}</strong></span>
                   <span>Confidence level: <strong className="text-slate-900">{scanResult.dimensions <= 3 ? `${confidenceSigma}σ (Δχ² = ${selectedConfidenceThreshold?.deltaChi2 ?? '—'})` : 'Not defined for scans above 3D'}</strong></span>
                   <span className="xl:col-span-2">Global minimum coordinates: <strong className="font-mono-tabular text-slate-900">{formatMinimumCoordinates(scanResult.globalMinimum)}</strong></span>
-                  {scanResult.dimensions === 1 && (
+                  {scanResult.status === 'cancelled' && (
+                    <span className="xl:col-span-2 text-amber-700">
+                      Scan cancelled before the complete grid finished. Partial χ² values are retained; global minimum and Δχ² are unavailable.
+                    </span>
+                  )}
+                  {scanResult.status === 'complete' && scanResult.dimensions === 1 && (
                     <span className="xl:col-span-2">
-                      Selected-slice confidence interval(s):{' '}
+                      Global Δχ² confidence interval(s):{' '}
                       <strong className="font-mono-tabular text-slate-900">
                         {selectedConfidenceIntervals.length === 0
                           ? 'none at this level'
@@ -554,7 +426,7 @@ export const CentralPanel: React.FC<CentralPanelProps> = ({
                 ) : (
                   <div className="flex-1 min-h-[420px] flex flex-col border border-slate-200 rounded-[3px] overflow-hidden">
                     <div className="flex items-center justify-between gap-2 px-2 py-1.5 bg-slate-50 border-b border-slate-200 text-[11.5px] text-slate-700">
-                      <span>{scanResult.dimensions}D grid values for {selectedScanSlice?.label ?? 'selected slice'}; confidence contours are defined for up to 3D.</span>
+                      <span>{scanResult.dimensions}D parameter grid values; confidence contours are defined for up to 3D.</span>
                       <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
@@ -579,7 +451,7 @@ export const CentralPanel: React.FC<CentralPanelProps> = ({
                             {scanResult.axes.map((axis) => (
                               <th key={axis.name} className="py-1.5 px-2 text-right">{axis.label} [{axis.kind === 'time' ? unitSymbol : axis.unit}]</th>
                             ))}
-                            {Object.keys(selectedScanSlice?.optimizedValues ?? {}).map((name) => {
+                            {Object.keys(scanResult.optimizedValues ?? {}).map((name) => {
                               const parameter = model.parameters.find((entry) => entry.name === name);
                               const symbol = parameter?.kind === 'time' ? unitSymbol : parameter?.unit ?? '';
                               return <th key={name} className="py-1.5 px-2 text-right">{parameter?.label ?? name}{symbol ? ` [${symbol}]` : ''}</th>;
@@ -597,7 +469,7 @@ export const CentralPanel: React.FC<CentralPanelProps> = ({
                                 const displayed = axis.kind === 'time' ? UnitManager.fromSeconds(value, unit) : value;
                                 return <td key={axis.name} className="py-1 px-2 text-right font-mono-tabular">{displayed.toPrecision(6)}</td>;
                               })}
-                              {Object.keys(selectedScanSlice?.optimizedValues ?? {}).map((name) => {
+                              {Object.keys(scanResult.optimizedValues ?? {}).map((name) => {
                                 const parameter = model.parameters.find((entry) => entry.name === name);
                                 const value = row.optimizedValues[name];
                                 const displayed = parameter?.kind === 'time' ? UnitManager.fromSeconds(value, unit) : value;
@@ -614,74 +486,6 @@ export const CentralPanel: React.FC<CentralPanelProps> = ({
                 )}
               </>
             )}
-          </div>
-        )}
-
-        {mode === 'map' && effectiveTab === 'data' && (
-          <div className="flex-1 flex flex-col min-h-[520px] overflow-hidden">
-            <div className="flex items-center justify-between px-2 py-1.5 bg-slate-50 border-b border-slate-200 text-[12px] text-slate-700">
-              <span>
-                Multi-Histogram Batch Table ({mapResult.slices.length} spectra · Scan axis:{' '}
-                <strong>{mapDataset.scanAxisLabel}</strong>)
-              </span>
-              <span className="text-[11.5px] text-slate-500">
-                Click any row to inspect slice
-              </span>
-            </div>
-            <div className="flex-1 overflow-auto">
-              <table className="w-full border-collapse text-[12px]">
-                <thead className="sticky top-0 bg-[#eef3f8] border-b border-slate-300 text-slate-700">
-                  <tr>
-                    <th className="py-1.5 px-2 text-right font-semibold">#</th>
-                    <th className="py-1.5 px-2 text-left font-semibold">Slice</th>
-                    <th className="py-1.5 px-2 text-right font-semibold">Scan Value</th>
-                    <th className="py-1.5 px-2 text-right font-semibold">Bins</th>
-                    <th className="py-1.5 px-2 text-right font-semibold">Total Counts</th>
-                    <th className="py-1.5 px-2 text-right font-semibold">Peak Counts</th>
-                    <th className="py-1.5 px-2 text-right font-semibold">χ² / ν</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {mapResult.slices.map((slice, idx) => {
-                    const isSelected = idx === mapOptions.selectedSliceIndex;
-                    return (
-                      <tr
-                        key={slice.sliceId}
-                        onClick={() => {
-                          onSelectSlice(idx);
-                          onTabChange('slice-fit');
-                        }}
-                        className={`cursor-pointer ${
-                          isSelected
-                            ? 'bg-blue-50 font-medium text-slate-900'
-                            : 'hover:bg-slate-50'
-                        }`}
-                      >
-                        <td className="py-1.5 px-2 text-right font-mono-tabular">{idx + 1}</td>
-                        <td className="py-1.5 px-2 text-left">{slice.label}</td>
-                        <td className="py-1.5 px-2 text-right font-mono-tabular">
-                          {slice.scanValue}
-                        </td>
-                        <td className="py-1.5 px-2 text-right font-mono-tabular">
-                          {slice.rebinned.x.length}
-                        </td>
-                        <td className="py-1.5 px-2 text-right font-mono-tabular">
-                          {slice.totalCounts.toLocaleString(undefined, {
-                            maximumFractionDigits: 0,
-                          })}
-                        </td>
-                        <td className="py-1.5 px-2 text-right font-mono-tabular">
-                          {slice.peakCounts.toFixed(1)}
-                        </td>
-                        <td className="py-1.5 px-2 text-right font-mono-tabular">
-                          {slice.fitResult.statistics.reducedChi2.toFixed(2)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
           </div>
         )}
 

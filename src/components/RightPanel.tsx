@@ -8,11 +8,6 @@ import {
   Chi2ScanResult,
   DrainPlotStyle,
   FitResult,
-  MapColorscale,
-  MapEvaluationResult,
-  MapPlotType,
-  MapViewOptions,
-  MapZMetric,
   PhysicsModelDefinition,
   PlotVisibilityOptions,
   RebinnedHistogram,
@@ -26,7 +21,6 @@ interface RightPanelProps {
   mode: AnalysisMode;
   rebinned: RebinnedHistogram;
   fitResult: FitResult;
-  mapResult: MapEvaluationResult;
   model: PhysicsModelDefinition;
   unit: TimeUnitId;
   autoFit: boolean;
@@ -46,8 +40,6 @@ interface RightPanelProps {
   viewOptions: PlotVisibilityOptions;
   onUpdateViewOptions: (patch: Partial<PlotVisibilityOptions>) => void;
   onToggleComponent: (compId: string, visible: boolean) => void;
-  mapOptions: MapViewOptions;
-  onUpdateMapOptions: (patch: Partial<MapViewOptions>) => void;
   onOpenTab: (tab: CenterTabId) => void;
 }
 
@@ -91,7 +83,6 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   mode,
   rebinned,
   fitResult,
-  mapResult,
   model,
   unit,
   autoFit,
@@ -111,8 +102,6 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   viewOptions,
   onUpdateViewOptions,
   onToggleComponent,
-  mapOptions,
-  onUpdateMapOptions,
   onOpenTab,
 }) => {
   const unitSymbol = UnitManager.getSymbol(unit);
@@ -230,16 +219,11 @@ export const RightPanel: React.FC<RightPanelProps> = ({
     );
   }
 
-  // Map mode: batch 3D mapping controls, slice selector, and 3D map options
+  // Map mode: parameter-space scan controls and status.
   if (mode === 'map') {
-    const activeSlice =
-      mapResult.slices[mapOptions.selectedSliceIndex] ?? mapResult.slices[0];
-
     return (
       <aside className="w-full lg:w-[360px] xl:w-[380px] shrink-0 flex flex-col gap-2.5">
-
-      {/* <aside className="w-full lg:w-[278px] xl:w-[292px] shrink-0 flex flex-col gap-2.5"> */}
-        <PanelSection title="Map Processing Control">
+        <PanelSection title="Parameter Scan">
           <div className="flex flex-col gap-2">
             <div className="flex items-center gap-2">
               <button
@@ -249,7 +233,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 className="w-[104px] shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[12.5px] font-semibold text-white bg-gradient-to-b from-[#349440] to-[#267330] hover:from-[#3ba548] hover:to-[#2c8237] disabled:opacity-60 border border-[#1f5f27] rounded-[3px] shadow-xs transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                <span>Run Map</span>
+                <span>Run Scan</span>
               </button>
 
               <button
@@ -277,7 +261,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               <p>
                 {scanEstimate.error
                   ? scanEstimate.error
-                  : `Grid: ${scanEstimate.totalGridPoints.toLocaleString()} points × ${mapResult.processedCount} slices = ${scanEstimate.totalEvaluations.toLocaleString()} χ² evaluations.`}
+                  : `Grid: ${scanEstimate.totalGridPoints.toLocaleString()} points · ${scanEstimate.totalEvaluations.toLocaleString()} χ² evaluations against the experimental histogram.`}
               </p>
               {scanEstimate.totalEvaluations >= 250_000 && (
                 <p className="mt-1 text-amber-700">
@@ -287,170 +271,59 @@ export const RightPanel: React.FC<RightPanelProps> = ({
               {isScanning && scanProgress && (
                 <p className="mt-1 text-blue-700">
                   {scanProgress.optimizationIteration !== undefined
-                    ? `Optimizing point ${scanProgress.gridIndex + 1} for slice ${scanProgress.sliceIndex + 1}, iteration ${scanProgress.optimizationIteration}/${scanProgress.maxIterations}; χ² ${scanProgress.chi2?.toPrecision(5) ?? '—'}.`
-                    : `Scanning: ${scanProgress.completedEvaluations.toLocaleString()} / ${scanProgress.totalEvaluations.toLocaleString()} slice evaluations.`}
+                    ? `Profile fitting point ${scanProgress.gridIndex + 1} / ${scanProgress.totalEvaluations.toLocaleString()}, iteration ${scanProgress.optimizationIteration}/${scanProgress.maxIterations}; χ² ${scanProgress.chi2?.toPrecision(5) ?? '—'}.`
+                    : `Scanning: ${scanProgress.completedEvaluations.toLocaleString()} / ${scanProgress.totalEvaluations.toLocaleString()} grid points.`}
                 </p>
               )}
               {scanError && <p className="mt-1 text-red-700">{scanError}</p>}
-              {scanResult?.globalMinimum && (
+              {scanResult?.status === 'complete' && scanResult.globalMinimum && (
                 <p className="mt-1 text-green-700">
-                  {scanResult.status === 'complete' ? 'Scan complete' : 'Scan cancelled'}; global χ² {scanResult.globalMinimum.chi2.toPrecision(6)} in {scanResult.globalMinimum.sliceId}.
+                  Scan complete; global χ² {scanResult.globalMinimum.chi2.toPrecision(6)}.
                 </p>
               )}
-              {scanResult && !scanResult.globalMinimum && (
+              {scanResult?.status === 'cancelled' && (
                 <p className="mt-1 text-amber-700">
-                  Scan {scanResult.status}; no valid χ² point was completed.
+                  Scan cancelled after {scanResult.completedEvaluations.toLocaleString()} of {scanResult.totalGridPoints.toLocaleString()} grid points. No global minimum or Δχ² surface is available.
                 </p>
+              )}
+              {scanResult?.status === 'complete' && !scanResult.globalMinimum && (
+                <p className="mt-1 text-amber-700">Scan complete; no finite χ² value was produced.</p>
               )}
               {!isScanning && !scanResult && !scanError && !scanEstimate.error && (
-                <p className="mt-1">Processed {mapResult.processedCount} histograms with {model.displayName}.</p>
+                <p className="mt-1">Ready to scan the experimental histogram with {model.displayName}.</p>
               )}
             </div>
           </div>
         </PanelSection>
 
-        <PanelSection title="Map Summary">
+        <PanelSection title="Scan Summary">
           <dl className="grid grid-cols-[132px_14px_1fr] gap-y-1 text-[12px] text-slate-800">
-            <dt className="font-medium text-slate-700">Histograms</dt>
+            <dt className="font-medium text-slate-700">Scan mode</dt>
             <dd className="text-slate-500">=</dd>
             <dd className="font-mono-tabular font-semibold text-slate-900">
-              {mapResult.processedCount}
+              {optimizeMap ? 'Profile' : 'Fixed'}
             </dd>
 
-            <dt className="font-medium text-slate-700">Max bin counts</dt>
+            <dt className="font-medium text-slate-700">Dimensions</dt>
             <dd className="text-slate-500">=</dd>
             <dd className="font-mono-tabular font-semibold text-slate-900">
-              {mapResult.maxCounts.toFixed(1)}
+              {scanEstimate.dimensions}
             </dd>
 
-            <dt className="font-medium text-slate-700">Mean χ² / ν</dt>
+            <dt className="font-medium text-slate-700">Grid points</dt>
             <dd className="text-slate-500">=</dd>
             <dd className="font-mono-tabular font-semibold text-slate-900">
-              {mapResult.meanReducedChi2.toFixed(2)}
+              {scanEstimate.totalGridPoints.toLocaleString()}
             </dd>
 
-            {activeSlice && (
-              <>
-                <dt className="font-medium text-slate-700">Selected slice</dt>
-                <dd className="text-slate-500">=</dd>
-                <dd className="font-mono-tabular font-semibold text-slate-900 truncate">
-                  {activeSlice.label}
-                </dd>
-
-                <dt className="font-medium text-slate-700">Slice χ² / ν</dt>
-                <dd className="text-slate-500">=</dd>
-                <dd className="font-mono-tabular font-semibold text-slate-900">
-                  {activeSlice.fitResult.statistics.reducedChi2.toFixed(2)}
-                </dd>
-              </>
-            )}
+            <dt className="font-medium text-slate-700">Global minimum χ²</dt>
+            <dd className="text-slate-500">=</dd>
+            <dd className="font-mono-tabular font-semibold text-slate-900">
+              {scanResult?.status === 'complete' && scanResult.globalMinimum
+                ? scanResult.globalMinimum.chi2.toPrecision(7)
+                : '—'}
+            </dd>
           </dl>
-        </PanelSection>
-
-        <PanelSection title="3D Map / View Options">
-          <div className="flex flex-col gap-2 text-[12px]">
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="map-plot-type" className="text-slate-700 shrink-0">
-                Plot type:
-              </label>
-              <select
-                id="map-plot-type"
-                value={mapOptions.plotType}
-                onChange={(e) =>
-                  onUpdateMapOptions({ plotType: e.target.value as MapPlotType })
-                }
-                className="flex-1 px-2 py-1 text-[12px] bg-white border border-slate-300 rounded-[3px] focus:outline-none focus:border-[#2b6096]"
-              >
-                <option value="surface">3D Surface</option>
-                <option value="heatmap">2D Intensity Map</option>
-                <option value="waterfall">3D Waterfall</option>
-              </select>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="map-z-metric" className="text-slate-700 shrink-0">
-                Z-axis value:
-              </label>
-              <select
-                id="map-z-metric"
-                value={mapOptions.zMetric}
-                onChange={(e) =>
-                  onUpdateMapOptions({ zMetric: e.target.value as MapZMetric })
-                }
-                className="flex-1 px-2 py-1 text-[12px] bg-white border border-slate-300 rounded-[3px] focus:outline-none focus:border-[#2b6096]"
-              >
-                <option value="data">Experimental Counts</option>
-                <option value="model">Theoretical Model</option>
-                <option value="residuals">Residuals</option>
-              </select>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="map-colorscale" className="text-slate-700 shrink-0">
-                Colorscale:
-              </label>
-              <select
-                id="map-colorscale"
-                value={mapOptions.colorscale}
-                onChange={(e) =>
-                  onUpdateMapOptions({ colorscale: e.target.value as MapColorscale })
-                }
-                className="flex-1 px-2 py-1 text-[12px] bg-white border border-slate-300 rounded-[3px] focus:outline-none focus:border-[#2b6096]"
-              >
-                <option value="Viridis">Viridis</option>
-                <option value="Cividis">Cividis</option>
-                <option value="YlGnBu">YlGnBu</option>
-                <option value="Plasma">Plasma</option>
-              </select>
-            </div>
-
-            {mapResult.slices.length > 0 && (
-              <div className="pt-1.5 border-t border-slate-200 flex flex-col gap-1">
-                <div className="flex items-center justify-between">
-                  <label htmlFor="map-slice-select" className="text-slate-700">
-                    Inspect slice:
-                  </label>
-                  <span className="font-mono-tabular text-[11.5px] text-slate-600">
-                    #{mapOptions.selectedSliceIndex + 1} / {mapResult.slices.length}
-                  </span>
-                </div>
-                <select
-                  id="map-slice-select"
-                  value={mapOptions.selectedSliceIndex}
-                  onChange={(e) =>
-                    onUpdateMapOptions({
-                      selectedSliceIndex: parseInt(e.target.value, 10) || 0,
-                    })
-                  }
-                  className="w-full px-2 py-1 text-[12px] bg-white border border-slate-300 rounded-[3px] focus:outline-none focus:border-[#2b6096]"
-                >
-                  {mapResult.slices.map((s, idx) => (
-                    <option key={s.sliceId} value={idx}>
-                      {idx + 1}. {s.label} (peak: {s.peakCounts.toFixed(0)})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <div className="pt-1.5 border-t border-slate-200 flex items-center justify-between gap-2">
-              <label htmlFor="map-residuals-select" className="text-slate-700 shrink-0">
-                Residuals:
-              </label>
-              <select
-                id="map-residuals-select"
-                value={viewOptions.residualMode}
-                onChange={(e) =>
-                  onUpdateViewOptions({ residualMode: e.target.value as ResidualMode })
-                }
-                className="flex-1 px-2 py-1 text-[12px] bg-white border border-slate-300 rounded-[3px] focus:outline-none focus:border-[#2b6096]"
-              >
-                <option value="standardized">Normalized ((Data − Fit) / σ)</option>
-                <option value="raw">Absolute (Data − Fit)</option>
-                <option value="relative">Relative ((Data − Fit) / Fit)</option>
-              </select>
-            </div>
-          </div>
         </PanelSection>
       </aside>
     );

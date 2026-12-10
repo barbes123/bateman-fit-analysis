@@ -2,7 +2,6 @@ import {
   AnalysisConfigSnapshot,
   AnalysisMode,
   IncompleteBinPolicy,
-  MapViewOptions,
   ParameterState,
   PhysicsModelDefinition,
   PlotVisibilityOptions,
@@ -26,7 +25,6 @@ export interface LoadedConfiguration {
   fitMaxSeconds?: number;
   parameters: ParameterState[];
   viewOptions?: Partial<PlotVisibilityOptions>;
-  mapOptions?: Partial<MapViewOptions>;
   preservedDocument: JsonRecord;
 }
 
@@ -69,6 +67,23 @@ function asRecord(value: unknown): JsonRecord | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? value as JsonRecord
     : null;
+}
+
+/** Remove legacy Map slice settings while retaining unrelated configuration metadata. */
+function withoutObsoleteMapSettings(document: JsonRecord): JsonRecord {
+  const cleaned = { ...document };
+  delete cleaned.mapOptions;
+  delete cleaned.selectedSliceIndex;
+
+  const displaySettings = asRecord(cleaned.displaySettings);
+  if (displaySettings) {
+    const cleanedDisplaySettings = { ...displaySettings };
+    delete cleanedDisplaySettings.mapOptions;
+    delete cleanedDisplaySettings.selectedSliceIndex;
+    cleaned.displaySettings = cleanedDisplaySettings;
+  }
+
+  return cleaned;
 }
 
 function finiteNumber(value: unknown): number | undefined {
@@ -245,9 +260,8 @@ export const ConfigManager = {
       ),
       viewOptions: (asRecord(displaySettings.viewOptions) ?? asRecord(document.viewOptions)) as
         Partial<PlotVisibilityOptions> | undefined,
-      mapOptions: asRecord(displaySettings.mapOptions) as Partial<MapViewOptions> | undefined,
       preservedDocument: {
-        ...document,
+        ...withoutObsoleteMapSettings(document),
         use_tov_beta: false,
         use_tov_gamma: false,
       },
@@ -259,8 +273,9 @@ export const ConfigManager = {
     preservedDocument: JsonRecord = {},
     currentFilename?: string
   ): JsonRecord {
-    const preservedParameters = Array.isArray(preservedDocument.parameters)
-      ? preservedDocument.parameters.filter((value): value is JsonRecord => asRecord(value) !== null)
+    const cleanedPreservedDocument = withoutObsoleteMapSettings(preservedDocument);
+    const preservedParameters = Array.isArray(cleanedPreservedDocument.parameters)
+      ? cleanedPreservedDocument.parameters.filter((value): value is JsonRecord => asRecord(value) !== null)
       : [];
     const currentNames = new Set(snapshot.parameters.map((parameter) => parameter.name));
     const versionedParameters = snapshot.parameters.map((parameter) => {
@@ -273,9 +288,14 @@ export const ConfigManager = {
       }
     }
 
+    const previousDisplaySettings = asRecord(cleanedPreservedDocument.displaySettings) ?? {};
     const output: JsonRecord = {
-      ...preservedDocument,
+      ...cleanedPreservedDocument,
       ...snapshot,
+      displaySettings: {
+        ...previousDisplaySettings,
+        ...snapshot.displaySettings,
+      },
       parameters: versionedParameters,
       model: snapshot.modelId,
       rebin: snapshot.rebinFactor,
@@ -283,7 +303,7 @@ export const ConfigManager = {
       use_tov_beta: false,
       use_tov_gamma: false,
     };
-    if (typeof preservedDocument.filename !== 'string' && currentFilename) {
+    if (currentFilename !== undefined) {
       output.filename = currentFilename;
     }
 
@@ -294,9 +314,9 @@ export const ConfigManager = {
       const value = legacyArray(parameter);
       output[keys[0]] = value;
       for (const key of keys.slice(1)) {
-        if (Object.prototype.hasOwnProperty.call(preservedDocument, key)) output[key] = value;
+        if (Object.prototype.hasOwnProperty.call(cleanedPreservedDocument, key)) output[key] = value;
       }
     }
-    return output;
+    return withoutObsoleteMapSettings(output);
   },
 };

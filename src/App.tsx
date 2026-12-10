@@ -8,8 +8,6 @@ import {
   FitResult,
   HistogramDataset,
   IncompleteBinPolicy,
-  MapDataset,
-  MapViewOptions,
   ParameterState,
   PlotVisibilityOptions,
   TimeUnitId,
@@ -20,7 +18,6 @@ import {
   DEFAULT_UNCERTAINTY_FLOOR,
 } from './modules/DataManager';
 import { HistogramProcessor } from './modules/HistogramProcessor';
-import { MapManager } from './modules/MapManager';
 import { ModelRegistry } from './modules/ModelRegistry';
 import { MAX_SCAN_PARAMETERS, ParameterManager } from './modules/ParameterManager';
 import { FittingEngine } from './modules/FittingEngine';
@@ -64,9 +61,6 @@ export default function App() {
   const [dataset, setDataset] = useState<HistogramDataset>(() =>
     DataManager.createDummyDataset(DEFAULT_UNCERTAINTY_FLOOR)
   );
-  const [mapDataset, setMapDataset] = useState<MapDataset>(() =>
-    DataManager.createDummyMapDataset(DEFAULT_UNCERTAINTY_FLOOR)
-  );
   const [dataError, setDataError] = useState<string | null>(null);
   const [unit, setUnit] = useState<TimeUnitId>('s');
   const [binWidthValue, setBinWidthValue] = useState<number>(DEFAULT_BIN_WIDTH_SECONDS);
@@ -89,13 +83,6 @@ export default function App() {
   const [viewOptions, setViewOptions] = useState<PlotVisibilityOptions>(() =>
     buildDefaultVisibility(models[0].id)
   );
-  const [mapOptions, setMapOptions] = useState<MapViewOptions>({
-    plotType: 'surface',
-    zMetric: 'data',
-    colorscale: 'Viridis',
-    selectedSliceIndex: 7,
-  });
-
   const [activeTab, setActiveTab] = useState<CenterTabId>('fit-plot');
   const [autoFit, setAutoFit] = useState<boolean>(false);
   const [optimizeMap, setOptimizeMap] = useState<boolean>(false);
@@ -114,7 +101,6 @@ export default function App() {
   const [exportOpen, setExportOpen] = useState<boolean>(false);
 
   const dataFileInputRef = useRef<HTMLInputElement | null>(null);
-  const mapFilesInputRef = useRef<HTMLInputElement | null>(null);
   const configFileInputRef = useRef<HTMLInputElement | null>(null);
   const fitWorkerRef = useRef<Worker | null>(null);
   const fitRequestIdRef = useRef(0);
@@ -137,19 +123,10 @@ export default function App() {
     [dataset, binWidthSeconds]
   );
 
-  const resolvedMapDataset = useMemo(
-    () => DataManager.resolveMapBinWidth(mapDataset, binWidthSeconds),
-    [mapDataset, binWidthSeconds]
-  );
-
-  // Always rebin from the original immutable raw histogram in seconds
+  // Every mode uses this same rebinned view of the one experimental histogram.
   const rebinnedHistogram = useMemo(() => {
-    const activeRaw =
-      mode === 'map' && resolvedMapDataset.slices.length > 0
-        ? resolvedMapDataset.slices[0].dataset
-        : resolvedDataset;
     return HistogramProcessor.process(
-      activeRaw,
+      resolvedDataset,
       rebinFactor,
       unit,
       useFitRange,
@@ -158,9 +135,7 @@ export default function App() {
       { uncertaintyFloor, incompleteBinPolicy }
     );
   }, [
-    mode,
     resolvedDataset,
-    resolvedMapDataset,
     rebinFactor,
     unit,
     useFitRange,
@@ -215,37 +190,9 @@ export default function App() {
     [rebinnedHistogram, selectedModel, evalParameters, unit, fitStatusMessage, fitOutcome]
   );
 
-  // Evaluate Map mode multi-histogram 3D dataset in canonical seconds
-  const mapResult = useMemo(
-    () =>
-      MapManager.evaluateMap(
-        resolvedMapDataset,
-        rebinFactor,
-        unit,
-        useFitRange,
-        fitMinSeconds,
-        fitMaxSeconds,
-        selectedModel,
-        evalParameters,
-        { uncertaintyFloor, incompleteBinPolicy }
-      ),
-    [
-      resolvedMapDataset,
-      rebinFactor,
-      unit,
-      useFitRange,
-      fitMinSeconds,
-      fitMaxSeconds,
-      selectedModel,
-      evalParameters,
-      uncertaintyFloor,
-      incompleteBinPolicy,
-    ]
-  );
-
   const scanEstimate: Chi2ScanEstimate = useMemo(
-    () => estimateChi2Scan(parameters, mapResult.slices.length),
-    [parameters, mapResult.slices.length]
+    () => estimateChi2Scan(parameters),
+    [parameters]
   );
 
   const handleClearChi2Scan = useCallback(() => {
@@ -263,7 +210,6 @@ export default function App() {
   }, [
     handleClearChi2Scan,
     selectedModel,
-    resolvedMapDataset,
     rebinFactor,
     useFitRange,
     fitMinSeconds,
@@ -284,7 +230,7 @@ export default function App() {
     if (nextMode === 'drain') {
       setActiveTab('fit-plot');
     } else if (nextMode === 'map') {
-      setActiveTab('map-3d');
+      setActiveTab('chi2-scan');
     } else {
       setActiveTab('fit-plot');
     }
@@ -449,17 +395,13 @@ export default function App() {
       setScanError(scanEstimate.error);
       return;
     }
-    if (mapResult.slices.length === 0) {
-      setScanError('No map histograms are available to scan.');
-      return;
-    }
     if (scanEstimate.totalEvaluations >= 250_000) {
       const optimizationText = optimizeMap
-        ? ' Profile optimization will run at every point for every slice.'
+        ? ' Profile optimization will run at every grid point.'
         : '';
       const shouldContinue = window.confirm(
-        `This scan requires ${scanEstimate.totalGridPoints.toLocaleString()} grid points × ` +
-        `${mapResult.slices.length} slices = ${scanEstimate.totalEvaluations.toLocaleString()} χ² evaluations.` +
+        `This scan requires ${scanEstimate.totalGridPoints.toLocaleString()} grid points and ` +
+        `${scanEstimate.totalEvaluations.toLocaleString()} χ² evaluations against the experimental histogram.` +
         `${optimizationText} It may take a long time and use substantial browser memory. ` +
         'The configured scan resolution will be used without reduction. Continue?'
       );
@@ -513,11 +455,7 @@ export default function App() {
           modelId: selectedModel.id,
           parameters: parameters.map((parameter) => ({ ...parameter })),
           optimizeMap,
-          slices: mapResult.slices.map((slice) => ({
-            sliceId: slice.sliceId,
-            label: slice.label,
-            histogram: slice.rebinned,
-          })),
+          histogram: rebinnedHistogram,
         },
       });
     } catch (error) {
@@ -526,7 +464,7 @@ export default function App() {
       chi2ScanWorkerRef.current?.terminate();
       chi2ScanWorkerRef.current = null;
     }
-  }, [mapResult, optimizeMap, parameters, scanEstimate, selectedModel]);
+  }, [rebinnedHistogram, optimizeMap, parameters, scanEstimate, selectedModel]);
 
   const handleStopMapScan = useCallback(() => {
     if (!chi2ScanWorkerRef.current) return;
@@ -537,12 +475,8 @@ export default function App() {
   }, []);
 
   const handleLoadDataClick = useCallback(() => {
-    if (mode === 'map') {
-      mapFilesInputRef.current?.click();
-    } else {
-      dataFileInputRef.current?.click();
-    }
-  }, [mode]);
+    dataFileInputRef.current?.click();
+  }, []);
 
   const handleLoadDataFile = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -575,49 +509,12 @@ export default function App() {
     [uncertaintyFloor, binWidthSeconds, binWidthValue, binWidthUnit, handleClearChi2Scan]
   );
 
-  const handleLoadMapFiles = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const files = e.target.files;
-      if (!files || files.length === 0) return;
-      try {
-        const parsedMap = await DataManager.parseMultiFileMap(
-          files,
-          uncertaintyFloor,
-          binWidthSeconds
-        );
-        handleClearChi2Scan();
-        setMapDataset(parsedMap);
-        setMapOptions((prev) => ({ ...prev, selectedSliceIndex: 0 }));
-        setDataError(null);
-        if (parsedMap.slices.length > 0) {
-          const first = parsedMap.slices[0].dataset;
-          setFitMinSeconds(first.xMin);
-          setFitMaxSeconds(first.xMax);
-        }
-      } catch (err) {
-        setDataError(
-          err instanceof Error ? err.message : 'Failed to parse multi-histogram files.'
-        );
-      } finally {
-        e.target.value = '';
-      }
-    },
-    [uncertaintyFloor, binWidthSeconds, handleClearChi2Scan]
-  );
-
   const exportContext: ExportContext = useMemo(
     () => ({
       mode,
-      rawDataset:
-        mode === 'map' && resolvedMapDataset.slices.length > 0
-          ? (
-              resolvedMapDataset.slices[mapOptions.selectedSliceIndex] ??
-              resolvedMapDataset.slices[0]
-            ).dataset
-          : resolvedDataset,
+      rawDataset: resolvedDataset,
       rebinnedHistogram,
       fitResult,
-      mapResult,
       model: selectedModel,
       parameters,
       unit,
@@ -630,15 +527,12 @@ export default function App() {
       fitMinSeconds,
       fitMaxSeconds,
       viewOptions,
-      mapOptions,
     }),
     [
       mode,
       resolvedDataset,
-      resolvedMapDataset,
       rebinnedHistogram,
       fitResult,
-      mapResult,
       selectedModel,
       parameters,
       unit,
@@ -651,7 +545,6 @@ export default function App() {
       fitMinSeconds,
       fitMaxSeconds,
       viewOptions,
-      mapOptions,
     ]
   );
 
@@ -668,7 +561,8 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `bateman_config_${mode}_${modelId}.json`;
+    const dataBaseName = exportContext.rawDataset.fileName.replace(/\.[^.]+$/, '');
+    a.download = `${dataBaseName}_bateman_config_${mode}_${modelId}.json`;
     a.click();
     URL.revokeObjectURL(url);
   }, [exportContext, mode, modelId, preservedConfigDocument]);
@@ -707,9 +601,6 @@ export default function App() {
         if (loaded.viewOptions) {
           setViewOptions((prev) => ({ ...prev, ...loaded.viewOptions }));
         }
-        if (loaded.mapOptions) {
-          setMapOptions((prev) => ({ ...prev, ...loaded.mapOptions }));
-        }
         setDataError(null);
         setFitStatusMessage(`Configuration restored from "${file.name}".`);
       } catch {
@@ -728,9 +619,7 @@ export default function App() {
   const handleResetDummyData = useCallback(() => {
     handleClearChi2Scan();
     const dummy = DataManager.createDummyDataset(uncertaintyFloor);
-    const dummyMap = DataManager.createDummyMapDataset(uncertaintyFloor);
     setDataset(dummy);
-    setMapDataset(dummyMap);
     setUnit('s');
     setBinWidthValue(DEFAULT_BIN_WIDTH_SECONDS);
     setBinWidthUnit('s');
@@ -742,14 +631,8 @@ export default function App() {
     setParameters(ParameterManager.createInitialState(models[0]));
     setPreservedConfigDocument({});
     setViewOptions(buildDefaultVisibility(models[0].id));
-    setMapOptions({
-      plotType: 'surface',
-      zMetric: 'data',
-      colorscale: 'Viridis',
-      selectedSliceIndex: 7,
-    });
     setDataError(null);
-    setFitStatusMessage('Restored default example_decay.txt and map datasets.');
+    setFitStatusMessage('Restored default example_decay.txt.');
   }, [handleClearChi2Scan, models, uncertaintyFloor]);
 
   return (
@@ -774,14 +657,6 @@ export default function App() {
         className="hidden"
       />
       <input
-        ref={mapFilesInputRef}
-        type="file"
-        multiple
-        accept=".txt,.dat,.csv,.ascii,text/plain"
-        onChange={handleLoadMapFiles}
-        className="hidden"
-      />
-      <input
         ref={configFileInputRef}
         type="file"
         accept=".json,application/json"
@@ -793,7 +668,6 @@ export default function App() {
         <LeftPanel
           mode={mode}
           dataset={resolvedDataset}
-          mapDataset={resolvedMapDataset}
           rebinned={rebinnedHistogram}
           rebinFactor={rebinFactor}
           onRebinChange={setRebinFactor}
@@ -823,12 +697,6 @@ export default function App() {
           fileName={resolvedDataset.fileName}
           histogram={rebinnedHistogram}
           fitResult={fitResult}
-          mapDataset={resolvedMapDataset}
-          mapResult={mapResult}
-          mapOptions={mapOptions}
-          onSelectSlice={(index) =>
-            setMapOptions((prev) => ({ ...prev, selectedSliceIndex: index }))
-          }
           model={selectedModel}
           unit={unit}
           useFitRange={useFitRange}
@@ -843,7 +711,6 @@ export default function App() {
           mode={mode}
           rebinned={rebinnedHistogram}
           fitResult={fitResult}
-          mapResult={mapResult}
           model={selectedModel}
           unit={unit}
           autoFit={autoFit}
@@ -872,10 +739,6 @@ export default function App() {
                 [compId]: visible,
               },
             }))
-          }
-          mapOptions={mapOptions}
-          onUpdateMapOptions={(patch) =>
-            setMapOptions((prev) => ({ ...prev, ...patch }))
           }
           onOpenTab={setActiveTab}
         />

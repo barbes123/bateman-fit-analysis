@@ -1,5 +1,5 @@
-import { ParameterState } from '../types/analysis';
-import { Chi2ScanSliceInput, estimateChi2Scan, runChi2Scan } from '../modules/Chi2ScanEngine';
+import { ParameterState, RebinnedHistogram } from '../types/analysis';
+import { estimateChi2Scan, runChi2Scan } from '../modules/Chi2ScanEngine';
 import { ModelRegistry } from '../modules/ModelRegistry';
 
 type Chi2ScanWorkerRequest =
@@ -10,7 +10,7 @@ type Chi2ScanWorkerRequest =
         modelId: string;
         parameters: ParameterState[];
         optimizeMap: boolean;
-        slices: Chi2ScanSliceInput[];
+        histogram: RebinnedHistogram;
       };
     }
   | { type: 'CANCEL_CHI2_SCAN'; requestId: number };
@@ -19,15 +19,12 @@ let activeRequestId: number | null = null;
 let cancelRequested = false;
 
 function collectTransferables(result: Awaited<ReturnType<typeof runChi2Scan>>): ArrayBuffer[] {
-  const buffers: ArrayBuffer[] = [];
-  for (const slice of result.slices) {
-    if (slice.chi2.buffer instanceof ArrayBuffer) buffers.push(slice.chi2.buffer);
-    if (slice.deltaChi2.buffer instanceof ArrayBuffer) buffers.push(slice.deltaChi2.buffer);
-    if (slice.optimizedValues) {
-      buffers.push(...Object.values(slice.optimizedValues)
-        .map((values) => values.buffer)
-        .filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer));
-    }
+  const buffers = [result.chi2.buffer, result.deltaChi2.buffer]
+    .filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer);
+  if (result.optimizedValues) {
+    buffers.push(...Object.values(result.optimizedValues)
+      .map((values) => values.buffer)
+      .filter((buffer): buffer is ArrayBuffer => buffer instanceof ArrayBuffer));
   }
   return buffers;
 }
@@ -44,13 +41,13 @@ self.onmessage = async (event: MessageEvent<Chi2ScanWorkerRequest>) => {
   cancelRequested = false;
   try {
     const model = ModelRegistry.getModel(payload.modelId);
-    const estimate = estimateChi2Scan(payload.parameters, payload.slices.length);
+    const estimate = estimateChi2Scan(payload.parameters);
     if (estimate.error) throw new Error(estimate.error);
     const totalEvaluations = estimate.totalEvaluations;
     const progressEvery = Math.max(1, Math.floor(totalEvaluations / 100));
 
     const result = await runChi2Scan(
-      payload.slices,
+      payload.histogram,
       model,
       payload.parameters,
       {

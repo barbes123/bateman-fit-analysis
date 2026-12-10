@@ -3,7 +3,6 @@ import { FolderOpen } from 'lucide-react';
 import {
   AnalysisMode,
   HistogramDataset,
-  MapDataset,
   ParameterState,
   PhysicsModelDefinition,
   RebinnedHistogram,
@@ -16,7 +15,6 @@ import { PanelSection } from './PanelSection';
 interface LeftPanelProps {
   mode: AnalysisMode;
   dataset: HistogramDataset;
-  mapDataset: MapDataset;
   rebinned: RebinnedHistogram;
   rebinFactor: number;
   onRebinChange: (factor: number) => void;
@@ -104,7 +102,6 @@ const NumericCellInput: React.FC<NumericCellInputProps> = ({
 export const LeftPanel: React.FC<LeftPanelProps> = ({
   mode,
   dataset,
-  mapDataset,
   rebinned,
   rebinFactor,
   onRebinChange,
@@ -127,10 +124,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
   dataError,
 }) => {
   const unitSymbol = UnitManager.getSymbol(unit);
-  const activeRawDataset =
-    mode === 'map' && mapDataset.slices.length > 0
-      ? mapDataset.slices[0].dataset
-      : dataset;
+  const activeRawDataset = dataset;
   const baseBinDisplay = UnitManager.fromSeconds(activeRawDataset.baseBinWidth, unit);
   const units = UnitManager.getUnits();
   const selectedScanParameters = parameters.filter((parameter) => parameter.scan);
@@ -179,26 +173,24 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
     // <aside className="w-full lg:w-[308px] xl:w-[320px] shrink-0 flex flex-col gap-2.5">
     <aside className="w-full lg:w-[360px] xl:w-[380px] shrink-0 flex flex-col gap-2.5">
       {/* 1. Data & Histogram */}
-      <PanelSection title={mode === 'map' ? 'Multi-Histogram & Binning' : 'Data & Histogram'}>
+      <PanelSection title="Data & Histogram">
         <div className="flex flex-col gap-2 text-[12px]">
           <div className="flex items-center gap-1.5">
             <label htmlFor="data-file-input" className="text-slate-700 shrink-0 w-[56px]">
-              {mode === 'map' ? 'Series:' : 'Data file:'}
+              Data file:
             </label>
             <input
               id="data-file-input"
               type="text"
               readOnly
-              value={mode === 'map' ? mapDataset.name : dataset.fileName}
+              value={dataset.fileName}
               className="flex-1 min-w-0 px-2 py-1 text-[12px] bg-slate-50 border border-slate-300 rounded-[3px] text-slate-800 truncate"
             />
             <button
               type="button"
               onClick={onLoadDataClick}
               title={
-                mode === 'map'
-                  ? 'Browse multiple ASCII experimental histogram files'
-                  : 'Browse ASCII experimental histogram file'
+                'Browse one ASCII experimental histogram file'
               }
               className="p-1.5 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-[3px] text-slate-700 transition-colors cursor-pointer"
             >
@@ -214,9 +206,9 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
 
           <div className="flex items-center justify-between text-[12px] text-slate-700 py-0.5 border-b border-slate-100">
             <span>
-              {mode === 'map' ? 'Histograms:' : 'Points:'}{' '}
+              Points:{' '}
               <strong className="font-mono-tabular font-semibold text-slate-900">
-                {mode === 'map' ? mapDataset.slices.length : activeRawDataset.totalPoints}
+                {activeRawDataset.totalPoints}
               </strong>
             </span>
             <span>
@@ -227,14 +219,6 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
             </span>
           </div>
 
-          {mode === 'map' && (
-            <div className="flex items-center justify-between text-[11.5px] text-slate-600">
-              <span>Points / spectrum:</span>
-              <strong className="font-mono-tabular text-slate-800">
-                {activeRawDataset.totalPoints}
-              </strong>
-            </div>
-          )}
 
           <div className="flex items-center gap-2">
             <label htmlFor="rebin-factor-input" className="text-slate-700 shrink-0">
@@ -330,7 +314,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
             <p className="text-[11px] text-slate-500 leading-snug">
               {!activeRawDataset.hasExplicitTime
                 ? `Single-column counts: ${activeRawDataset.totalPoints} bins · total ${UnitManager.formatCompact(UnitManager.fromSeconds(activeRawDataset.xMax - activeRawDataset.xMin, unit), 4)} ${unitSymbol}`
-                : 'Used for single-column count files (explicit time file preserves imported coordinates).'}
+                  : 'Used for single-column count files.'}
             </p>
           )}
         </div>
@@ -446,8 +430,18 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
                   <th className="py-1 px-1 text-center font-semibold w-8">Bound</th>
                   {mode === 'map' && (
                     <>
-                      <th className="py-1 px-1 text-center font-semibold">Chi2-Scan</th>
+                      <th className="py-1 px-1 text-center font-semibold">χ²</th>
                       <th className="py-1 px-1 text-right font-semibold w-[62px]">Step</th>
+                    </>
+                  )}
+                  {mode === 'single' && (
+                    <>
+                      <th aria-hidden="true" className="py-1 px-1 text-center font-semibold">
+                        <span className="invisible">χ²</span>
+                      </th>
+                      <th aria-hidden="true" className="py-1 px-1 text-right font-semibold w-[62px]">
+                        <span className="invisible">Step</span>
+                      </th>
                     </>
                   )}
                   <th className="py-1 px-1.5 text-left font-semibold">Parameter</th>
@@ -490,6 +484,22 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
                           className="w-3.5 h-3.5 accent-[#2b6096] align-middle cursor-pointer"
                         />
                       </td>
+                      {mode === 'single' && (
+                        <>
+                          <td aria-hidden="true" className="py-1 px-1 text-center">
+                            <span className="invisible inline-block w-3.5 h-3.5" />
+                          </td>
+                          <td aria-hidden="true" className="py-0.5 px-0.5">
+                            <input
+                              type="text"
+                              value={displayScanStep}
+                              readOnly
+                              tabIndex={-1}
+                              className="invisible w-full px-1.5 py-0.5 text-[11.5px] text-right font-mono-tabular bg-white border border-slate-300 rounded-[2px]"
+                            />
+                          </td>
+                        </>
+                      )}
                       {mode === 'map' && (
                         <>
                           <td className="py-1 px-1 text-center">

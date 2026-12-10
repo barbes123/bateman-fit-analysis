@@ -36,12 +36,6 @@ export const CHI2_CONFIDENCE_THRESHOLDS: Record<
   ],
 };
 
-export interface Chi2ScanSliceInput {
-  sliceId: string;
-  label: string;
-  histogram: RebinnedHistogram;
-}
-
 export interface RunChi2ScanOptions {
   optimizeMap: boolean;
   isCancelled?: () => boolean;
@@ -100,29 +94,20 @@ function selectedParameters(parameters: ParameterState[]): ParameterState[] {
 }
 
 export function estimateChi2Scan(
-  parameters: ParameterState[],
-  sliceCount: number
+  parameters: ParameterState[]
 ): Chi2ScanEstimate {
   try {
-    if (sliceCount === 0) throw new Error('No map histograms are available to scan.');
     const selected = selectedParameters(parameters);
     const axisPointCounts = selected.map(axisPointCount);
     const totalGridPoints = axisPointCounts.reduce((product, count) => product * count, 1);
     if (!Number.isSafeInteger(totalGridPoints)) {
       throw new Error('The total scan grid is too large to represent safely.');
     }
-    if (!Number.isSafeInteger(sliceCount) || sliceCount < 0) {
-      throw new Error('The number of map slices is invalid.');
-    }
-    const totalEvaluations = totalGridPoints * sliceCount;
-    if (!Number.isSafeInteger(totalEvaluations)) {
-      throw new Error('The total number of slice evaluations is too large to represent safely.');
-    }
     return {
       dimensions: selected.length,
       axisPointCounts,
       totalGridPoints,
-      totalEvaluations,
+      totalEvaluations: totalGridPoints,
     };
   } catch (error) {
     return {
@@ -165,61 +150,43 @@ function* gridIndices(shape: number[]): Generator<number[]> {
   for (let index = 0; index < total; index++) yield decodeGridIndex(index, shape);
 }
 
-function createSliceResult(
-  slice: Chi2ScanSliceInput,
-  totalGridPoints: number,
-  profileParameterNames: string[]
-) {
-  const optimizedValues = Object.fromEntries(
-    profileParameterNames.map((name) => [name, new Float64Array(totalGridPoints).fill(Number.NaN)])
-  );
-  return {
-    sliceId: slice.sliceId,
-    label: slice.label,
-    chi2: new Float64Array(totalGridPoints).fill(Number.NaN),
-    deltaChi2: new Float64Array(totalGridPoints).fill(Number.NaN),
-    ...(profileParameterNames.length > 0 ? { optimizedValues } : {}),
-  };
-}
-
 export async function runChi2Scan(
-  slices: Chi2ScanSliceInput[],
+  histogram: RebinnedHistogram,
   model: PhysicsModelDefinition,
   parameters: ParameterState[],
   options: RunChi2ScanOptions
 ): Promise<Chi2ScanResult> {
-  if (slices.length === 0) throw new Error('No map histograms are available to scan.');
-
   const { axes, values: axisValuesByParameter } = makeAxes(parameters);
   const selectedNames = new Set(axes.map((axis) => axis.name));
   const selectedByName = new Map(axes.map((axis, index) => [axis.name, index]));
   const shape = axes.map((axis) => axis.values.length);
   const totalGridPoints = shape.reduce((product, count) => product * count, 1);
-  const totalEvaluations = totalGridPoints * slices.length;
-  if (!Number.isSafeInteger(totalGridPoints) || !Number.isSafeInteger(totalEvaluations)) {
+  const totalEvaluations = totalGridPoints;
+  if (!Number.isSafeInteger(totalGridPoints)) {
     throw new Error('The χ² scan grid is too large to represent safely.');
   }
 
+  // Fixed mode evaluates the selected grid values as supplied. Profile mode
+  // additionally minimizes over each non-scanned free parameter at every point.
   const profileParameterNames = options.optimizeMap
     ? parameters.filter((parameter) => parameter.fit && !selectedNames.has(parameter.name))
       .map((parameter) => parameter.name)
     : [];
-  const sliceResults = slices.map((slice) =>
-    createSliceResult(slice, totalGridPoints, profileParameterNames)
-  );
-  // Rebinning and fit-range masking have already happened in MapManager. Prepare
-  // the weighted data once per histogram, not once per grid point.
-  const preparedData: PreparedChiSquareData[] = slices.map((slice) =>
-    prepareChiSquareData(slice.histogram)
-  );
-  if (preparedData.every((data) => data.x.length === 0)) {
-    throw new Error('No map histograms contain bins in the selected fit range.');
+  const chi2Values = new Float64Array(totalGridPoints).fill(Number.NaN);
+  const deltaChi2 = new Float64Array(totalGridPoints).fill(Number.NaN);
+  const optimizedValues = profileParameterNames.length > 0
+    ? Object.fromEntries(
+        profileParameterNames.map((name) => [name, new Float64Array(totalGridPoints).fill(Number.NaN)])
+      )
+    : undefined;
+  // This is the shared histogram already rebinned and fit-range masked by App.
+  // Prepare its weighted data once and reuse it across the complete grid.
+  const preparedData: PreparedChiSquareData = prepareChiSquareData(histogram);
+  if (preparedData.x.length === 0) {
+    throw new Error('The experimental histogram has no bins in the selected fit range.');
   }
 
   let completedEvaluations = 0;
-  let minimumChi2 = Number.POSITIVE_INFINITY;
-  let minimumSliceIndex = -1;
-  let minimumGridIndex = -1;
   const yieldEvery = Math.max(1, options.yieldEveryEvaluations ?? 8);
 
   const indicesIterator = gridIndices(shape);
@@ -231,107 +198,113 @@ export async function runChi2Scan(
       gridParameters.set(axis.name, axisValuesByParameter[dimension][coordinates[dimension]]);
     });
 
-    for (let sliceIndex = 0; sliceIndex < slices.length; sliceIndex++) {
-      if (options.isCancelled?.()) break;
-      const pointParameters = parameters.map((parameter) => {
-        const dimension = selectedByName.get(parameter.name);
-        if (dimension === undefined) return { ...parameter };
-        return {
-          ...parameter,
-          value: gridParameters.get(parameter.name)!,
-          fit: false,
-        };
-      });
-      const parameterRecord = ParameterManager.toRecord(pointParameters);
-      let chi2: number;
-      let optimized: Record<string, number> | undefined;
+    if (options.isCancelled?.()) break;
+    const pointParameters = parameters.map((parameter) => {
+      const dimension = selectedByName.get(parameter.name);
+      if (dimension === undefined) return { ...parameter };
+      return {
+        ...parameter,
+        value: gridParameters.get(parameter.name)!,
+        fit: false,
+      };
+    });
+    const parameterRecord = ParameterManager.toRecord(pointParameters);
+    let chi2: number;
+    let optimized: Record<string, number> | undefined;
 
-      if (options.optimizeMap) {
-        const fit = await FittingEngine.optimizePreparedChi2(
-          preparedData[sliceIndex],
-          model,
-          pointParameters,
-          {
-            isCancelled: options.isCancelled,
-            onProgress: (progress) => options.onProgress?.({
-              completedEvaluations,
-              totalEvaluations,
-              gridIndex,
-              sliceIndex,
-              optimizationIteration: progress.iteration,
-              maxIterations: progress.maxIterations,
-              chi2: progress.chi2,
-            }),
-            yieldControl: options.yieldControl,
-            maxIterations: options.maxIterations,
-          }
-        );
-        chi2 = fit.chi2;
-        optimized = fit.values;
-      } else {
-        chi2 = preparedData[sliceIndex].x.length > 0
-          ? evaluateChiSquare(preparedData[sliceIndex], model, parameterRecord)
-          : Number.POSITIVE_INFINITY;
-      }
-
-      const sliceResult = sliceResults[sliceIndex];
-      sliceResult.chi2[gridIndex] = chi2;
-      if (sliceResult.optimizedValues && optimized) {
-        for (const name of profileParameterNames) {
-          sliceResult.optimizedValues[name][gridIndex] = optimized[name] ?? Number.NaN;
+    if (options.optimizeMap) {
+      const fit = await FittingEngine.optimizePreparedChi2(
+        preparedData,
+        model,
+        pointParameters,
+        {
+          isCancelled: options.isCancelled,
+          onProgress: (progress) => options.onProgress?.({
+            completedEvaluations,
+            totalEvaluations,
+            gridIndex,
+            optimizationIteration: progress.iteration,
+            maxIterations: progress.maxIterations,
+            chi2: progress.chi2,
+          }),
+          yieldControl: options.yieldControl,
+          maxIterations: options.maxIterations,
         }
-      }
-      if (chi2 < minimumChi2) {
-        minimumChi2 = chi2;
-        minimumSliceIndex = sliceIndex;
-        minimumGridIndex = gridIndex;
-      }
+      );
+      // A cancelled profile fit did not finish this grid point. Leave it NaN
+      // and do not count it as a completed χ² evaluation.
+      if (options.isCancelled?.()) break;
+      chi2 = fit.chi2;
+      optimized = fit.values;
+    } else {
+      chi2 = evaluateChiSquare(preparedData, model, parameterRecord);
+    }
 
-      completedEvaluations++;
-      options.onProgress?.({
-        completedEvaluations,
-        totalEvaluations,
-        gridIndex,
-        sliceIndex,
-      });
-      if (completedEvaluations % yieldEvery === 0) {
-        await (options.yieldControl?.() ?? Promise.resolve());
+    chi2Values[gridIndex] = chi2;
+    if (optimizedValues && optimized) {
+      for (const name of profileParameterNames) {
+        optimizedValues[name][gridIndex] = optimized[name] ?? Number.NaN;
       }
+    }
+
+    completedEvaluations++;
+    options.onProgress?.({
+      completedEvaluations,
+      totalEvaluations,
+      gridIndex,
+    });
+    if (completedEvaluations % yieldEvery === 0) {
+      await (options.yieldControl?.() ?? Promise.resolve());
     }
     if (options.isCancelled?.()) break;
   }
 
-  const status = options.isCancelled?.() ? 'cancelled' : 'complete';
-  const globalMinimum = minimumSliceIndex >= 0
+  const wasCancelled = options.isCancelled?.() ?? false;
+  const status = wasCancelled ? 'cancelled' : 'complete';
+  if (!wasCancelled && completedEvaluations !== totalGridPoints) {
+    throw new Error('The χ² scan ended before evaluating the complete parameter grid.');
+  }
+
+  // Only expose a global minimum and Δχ² surface after every grid point has
+  // completed. A cancelled partial grid cannot establish the global minimum.
+  let minimumGridIndex = -1;
+  let minimumChi2 = Number.POSITIVE_INFINITY;
+  if (status === 'complete') {
+    for (let index = 0; index < chi2Values.length; index++) {
+      if (chi2Values[index] < minimumChi2) {
+        minimumChi2 = chi2Values[index];
+        minimumGridIndex = index;
+      }
+    }
+  }
+
+  const globalMinimum = minimumGridIndex >= 0
     ? (() => {
         const pointCoordinates = decodeGridIndex(minimumGridIndex, shape);
         const parameterValues = Object.fromEntries(axes.map((axis, dimension) => [
           axis.name,
           axis.values[pointCoordinates[dimension]],
         ]));
-        const selectedSliceResult = sliceResults[minimumSliceIndex];
-        const optimizedValues = selectedSliceResult.optimizedValues
+        const minimumOptimizedValues = optimizedValues
           ? Object.fromEntries(profileParameterNames.map((name) => [
               name,
-              selectedSliceResult.optimizedValues![name][minimumGridIndex],
+              optimizedValues[name][minimumGridIndex],
             ]))
           : undefined;
         return {
           chi2: minimumChi2,
-          sliceIndex: minimumSliceIndex,
-          sliceId: slices[minimumSliceIndex].sliceId,
           gridIndex: minimumGridIndex,
           parameterValues,
-          ...(optimizedValues ? { optimizedValues } : {}),
+          ...(minimumOptimizedValues ? { optimizedValues: minimumOptimizedValues } : {}),
         };
       })()
     : null;
 
-  for (const slice of sliceResults) {
-    for (let index = 0; index < slice.chi2.length; index++) {
-      const chi2 = slice.chi2[index];
-      if (Number.isFinite(chi2) && globalMinimum) {
-        slice.deltaChi2[index] = chi2 - globalMinimum.chi2;
+  if (globalMinimum) {
+    for (let index = 0; index < chi2Values.length; index++) {
+      const chi2 = chi2Values[index];
+      if (Number.isFinite(chi2)) {
+        deltaChi2[index] = chi2 - globalMinimum.chi2;
       }
     }
   }
@@ -342,7 +315,9 @@ export async function runChi2Scan(
     axes,
     dimensions: axes.length,
     gridShape: shape,
-    slices: sliceResults,
+    chi2: chi2Values,
+    deltaChi2,
+    ...(optimizedValues ? { optimizedValues } : {}),
     globalMinimum,
     confidenceThresholds: thresholds.map((threshold) => ({ ...threshold })),
     totalGridPoints,
