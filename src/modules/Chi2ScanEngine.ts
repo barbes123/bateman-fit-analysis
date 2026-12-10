@@ -9,32 +9,12 @@ import {
 } from '../types/analysis';
 import { FittingEngine } from './FittingEngine';
 import { ParameterManager } from './ParameterManager';
+import { getChi2ConfidenceThresholds } from './Chi2Confidence';
 import {
   evaluateChiSquare,
   prepareChiSquareData,
   PreparedChiSquareData,
 } from './ChiSquare';
-
-export const CHI2_CONFIDENCE_THRESHOLDS: Record<
-  number,
-  Array<{ sigma: 1 | 2 | 3; deltaChi2: number }>
-> = {
-  1: [
-    { sigma: 1, deltaChi2: 1.0 },
-    { sigma: 2, deltaChi2: 4.0 },
-    { sigma: 3, deltaChi2: 9.0 },
-  ],
-  2: [
-    { sigma: 1, deltaChi2: 2.3 },
-    { sigma: 2, deltaChi2: 6.18 },
-    { sigma: 3, deltaChi2: 11.83 },
-  ],
-  3: [
-    { sigma: 1, deltaChi2: 3.53 },
-    { sigma: 2, deltaChi2: 8.02 },
-    { sigma: 3, deltaChi2: 14.16 },
-  ],
-};
 
 export interface RunChi2ScanOptions {
   optimizeMap: boolean;
@@ -309,7 +289,7 @@ export async function runChi2Scan(
     }
   }
 
-  const thresholds = CHI2_CONFIDENCE_THRESHOLDS[axes.length] ?? [];
+  const thresholds = getChi2ConfidenceThresholds(axes.length);
   return {
     mode: options.optimizeMap ? 'profile' : 'fixed',
     axes,
@@ -318,8 +298,9 @@ export async function runChi2Scan(
     chi2: chi2Values,
     deltaChi2,
     ...(optimizedValues ? { optimizedValues } : {}),
+    inputParameters: parameters.map((parameter) => ({ ...parameter })),
     globalMinimum,
-    confidenceThresholds: thresholds.map((threshold) => ({ ...threshold })),
+    confidenceThresholds: thresholds,
     totalGridPoints,
     totalEvaluations,
     completedEvaluations,

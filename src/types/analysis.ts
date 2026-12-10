@@ -193,6 +193,13 @@ export interface Chi2ScanMinimum {
   optimizedValues?: Record<string, number>;
 }
 
+export interface Chi2ScanConfidenceInterval {
+  min: number;
+  max: number;
+  lowerAtBoundary?: boolean;
+  upperAtBoundary?: boolean;
+}
+
 export interface Chi2ScanResult {
   mode: 'fixed' | 'profile';
   axes: Chi2ScanAxis[];
@@ -204,9 +211,17 @@ export interface Chi2ScanResult {
   deltaChi2: Float64Array;
   /** Profile-fit values for each non-scanned free parameter, indexed by grid point. */
   optimizedValues?: Record<string, Float64Array>;
+  /** Parameter snapshot used to create this scan, including scanned and nuisance parameters. */
+  inputParameters?: ParameterState[];
+  /** Cached confidence projections used by the Map Scan Results table. */
+  confidenceIntervals?: Record<string, Partial<Record<1 | 2 | 3, Chi2ScanConfidenceInterval[]>>>;
   globalMinimum: Chi2ScanMinimum | null;
-  /** Confidence thresholds are defined centrally for one, two, and three dimensions. */
-  confidenceThresholds: Array<{ sigma: 1 | 2 | 3; deltaChi2: number }>;
+  /** Shared joint-region thresholds and their actual χ² confidence levels. */
+  confidenceThresholds: Array<{
+    sigma: 1 | 2 | 3;
+    deltaChi2: number;
+    confidenceLevel: number;
+  }>;
   totalGridPoints: number;
   totalEvaluations: number;
   completedEvaluations: number;
@@ -246,6 +261,7 @@ export type ExportDataTarget =
   | 'current-histogram'
   | 'rebinned-histogram'
   | 'fit-results'
+  | 'scan-results'
   | 'fitted-curve'
   | 'residuals'
   | 'model-config';

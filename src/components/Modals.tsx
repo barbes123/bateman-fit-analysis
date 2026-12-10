@@ -225,9 +225,16 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const availableTargets = useMemo(
     () =>
       EXPORT_TARGETS.filter(
-        (t) => context.mode !== 'drain' || !t.requiresModelEvaluation
+        (t) => t.id === 'scan-results'
+          || context.mode !== 'drain'
+          || !t.requiresModelEvaluation
       ),
     [context.mode]
+  );
+  const scanExportEnabled = Boolean(
+    !context.isScanning &&
+    context.scanResult?.status === 'complete' &&
+    context.scanResult.globalMinimum
   );
 
   const [target, setTarget] = useState<ExportDataTarget>(() =>
@@ -236,17 +243,20 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [format, setFormat] = useState<ExportFormat>('csv');
 
   useEffect(() => {
-    if (
-      context.mode === 'drain' &&
-      availableTargets.every((t) => t.id !== target)
-    ) {
-      setTarget('rebinned-histogram');
+    if (availableTargets.every((t) => t.id !== target) || (target === 'scan-results' && !scanExportEnabled)) {
+      setTarget(context.mode === 'drain' ? 'rebinned-histogram' : 'fit-results');
     }
-  }, [context.mode, availableTargets, target]);
+  }, [context.mode, availableTargets, target, scanExportEnabled]);
+
+  const exportTarget = target === 'scan-results' && !scanExportEnabled
+    ? (context.mode === 'drain' ? 'rebinned-histogram' : 'fit-results')
+    : target;
 
   const generated = useMemo(
-    () => (open ? ExportManager.generateExport(target, format, context) : null),
-    [open, target, format, context]
+    () => (open
+      ? ExportManager.generateExport(exportTarget, format, context)
+      : null),
+    [open, exportTarget, format, context]
   );
 
   const previewText = useMemo(() => {
@@ -295,22 +305,28 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <span className="font-semibold text-slate-800">1. Select export content</span>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {availableTargets.map((item) => {
-                const selected = target === item.id;
+                const disabled = item.id === 'scan-results' && !scanExportEnabled;
+                const selected = target === item.id && !disabled;
                 return (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => setTarget(item.id)}
-                    className={`text-left p-2.5 border rounded-[3px] transition-colors cursor-pointer ${selected
+                    disabled={disabled}
+                    className={`text-left p-2.5 border rounded-[3px] transition-colors ${disabled
+                        ? 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed'
+                        : selected
                         ? 'bg-[#e8eff7] border-[#2b6096] text-slate-900'
-                        : 'bg-white border-slate-300 hover:bg-slate-50 text-slate-700'
+                        : 'bg-white border-slate-300 hover:bg-slate-50 text-slate-700 cursor-pointer'
                       }`}
                   >
-                    <div className="font-semibold text-[12px] text-slate-900">
+                    <div className={`font-semibold text-[12px] ${disabled ? 'text-slate-400' : 'text-slate-900'}`}>
                       {item.label}
                     </div>
                     <div className="text-[11px] text-slate-600 mt-0.5 leading-snug">
-                      {item.description}
+                      {disabled
+                        ? context.isScanning ? 'Scan in progress…' : 'Run a Map scan to enable this export.'
+                        : item.description}
                     </div>
                   </button>
                 );

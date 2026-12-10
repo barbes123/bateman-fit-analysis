@@ -34,45 +34,90 @@ export function getResidualAxisTitle(mode: ResidualMode): string {
 export interface Chi2ConfidenceInterval {
   min: number;
   max: number;
+  lowerAtBoundary?: boolean;
+  upperAtBoundary?: boolean;
 }
 
-/** Return sampled/interpolated intervals relative to the scan's shared global minimum. */
+/** Project a joint confidence region onto one scan axis using the shared global Δχ² surface. */
 export function getChi2ScanConfidenceIntervals(
   result: Chi2ScanResult,
-  sigma: 1 | 2 | 3
+  sigma: 1 | 2 | 3,
+  axisIndex = 0
 ): Chi2ConfidenceInterval[] {
-  if (result.dimensions !== 1) return [];
-  const axis = result.axes[0]?.values;
+  if (
+    result.status !== 'complete' ||
+    !result.globalMinimum ||
+    axisIndex < 0 ||
+    axisIndex >= result.dimensions
+  ) return [];
+  const axis = result.axes[axisIndex]?.values;
   const delta = result.deltaChi2;
   const threshold = result.confidenceThresholds.find((entry) => entry.sigma === sigma)?.deltaChi2;
   if (!axis || !delta || threshold === undefined) return [];
 
-  const intervals: Chi2ConfidenceInterval[] = [];
-  let startIndex = -1;
-  for (let i = 0; i <= axis.length; i++) {
-    const inside = i < axis.length && Number.isFinite(delta[i]) && delta[i] <= threshold;
-    if (inside && startIndex < 0) startIndex = i;
-    if (!inside && startIndex >= 0) {
-      const endIndex = i - 1;
-      let min = axis[startIndex];
-      let max = axis[endIndex];
-      if (startIndex > 0 && Number.isFinite(delta[startIndex - 1])) {
-        const previousDelta = delta[startIndex - 1];
-        const currentDelta = delta[startIndex];
-        const fraction = (threshold - previousDelta) / (currentDelta - previousDelta);
-        min = axis[startIndex - 1] + fraction * (axis[startIndex] - axis[startIndex - 1]);
+  const axisLength = axis.length;
+  if (axisLength === 0 || delta.length !== result.gridShape.reduce((product, count) => product * count, 1)) return [];
+  const stride = result.gridShape.slice(axisIndex + 1).reduce((product, count) => product * count, 1);
+  const outerCount = delta.length / (axisLength * stride);
+  const projectedIntervals: Chi2ConfidenceInterval[] = [];
+
+  // Each line fixes the other scanned coordinates. Their union is the
+  // projection of the joint Δχ² region onto this parameter's axis.
+  for (let outer = 0; outer < outerCount; outer++) {
+    for (let inner = 0; inner < stride; inner++) {
+      const line = Array.from({ length: axisLength }, (_, coordinate) =>
+        delta[outer * axisLength * stride + coordinate * stride + inner]
+      );
+      let startIndex = -1;
+      for (let i = 0; i <= axisLength; i++) {
+        const inside = i < axisLength && Number.isFinite(line[i]) && line[i] <= threshold;
+        if (inside && startIndex < 0) startIndex = i;
+        if (!inside && startIndex >= 0) {
+          const endIndex = i - 1;
+          let min = axis[startIndex];
+          let max = axis[endIndex];
+          const lowerAtBoundary = startIndex === 0;
+          const upperAtBoundary = endIndex === axisLength - 1;
+          if (!lowerAtBoundary && Number.isFinite(line[startIndex - 1])) {
+            const previousDelta = line[startIndex - 1];
+            const currentDelta = line[startIndex];
+            const fraction = (threshold - previousDelta) / (currentDelta - previousDelta);
+            min = axis[startIndex - 1] + fraction * (axis[startIndex] - axis[startIndex - 1]);
+          }
+          if (!upperAtBoundary && Number.isFinite(line[endIndex + 1])) {
+            const currentDelta = line[endIndex];
+            const nextDelta = line[endIndex + 1];
+            const fraction = (threshold - currentDelta) / (nextDelta - currentDelta);
+            max = axis[endIndex] + fraction * (axis[endIndex + 1] - axis[endIndex]);
+          }
+          projectedIntervals.push({
+            min,
+            max,
+            ...(lowerAtBoundary ? { lowerAtBoundary: true } : {}),
+            ...(upperAtBoundary ? { upperAtBoundary: true } : {}),
+          });
+          startIndex = -1;
+        }
       }
-      if (endIndex < axis.length - 1 && Number.isFinite(delta[endIndex + 1])) {
-        const currentDelta = delta[endIndex];
-        const nextDelta = delta[endIndex + 1];
-        const fraction = (threshold - currentDelta) / (nextDelta - currentDelta);
-        max = axis[endIndex] + fraction * (axis[endIndex + 1] - axis[endIndex]);
-      }
-      intervals.push({ min, max });
-      startIndex = -1;
     }
   }
-  return intervals;
+
+  projectedIntervals.sort((a, b) => a.min - b.min || a.max - b.max);
+  const merged: Chi2ConfidenceInterval[] = [];
+  for (const interval of projectedIntervals) {
+    const previous = merged.at(-1);
+    const tolerance = 1e-12 * Math.max(1, Math.abs(interval.min), Math.abs(previous?.max ?? 0));
+    if (!previous || interval.min > previous.max + tolerance) {
+      merged.push({ ...interval });
+      continue;
+    }
+    if (interval.max > previous.max) {
+      previous.max = interval.max;
+      previous.upperAtBoundary = interval.upperAtBoundary;
+    }
+    previous.lowerAtBoundary ||= interval.lowerAtBoundary;
+  }
+  return merged;
 }
 
 function scanDisplayValue(result: Chi2ScanResult, axisIndex: number, value: number, unit: TimeUnitId): number {

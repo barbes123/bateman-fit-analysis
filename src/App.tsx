@@ -22,6 +22,7 @@ import { ModelRegistry } from './modules/ModelRegistry';
 import { MAX_SCAN_PARAMETERS, ParameterManager } from './modules/ParameterManager';
 import { FittingEngine } from './modules/FittingEngine';
 import { estimateChi2Scan } from './modules/Chi2ScanEngine';
+import { getChi2ScanConfidenceIntervals } from './modules/PlotManager';
 import { ExportContext, ExportManager } from './modules/ExportManager';
 import { ConfigManager } from './modules/ConfigManager';
 import { UnitManager } from './modules/UnitManager';
@@ -285,6 +286,7 @@ export default function App() {
 
   const handleParameterChange = useCallback(
     (name: string, patch: Partial<ParameterState>) => {
+      handleClearChi2Scan();
       setParameters((prev) => {
         const alreadySelected = prev.some((parameter) => parameter.name === name && parameter.scan);
         const selectedCount = prev.filter((parameter) => parameter.scan).length;
@@ -299,8 +301,13 @@ export default function App() {
         setFitStatusMessage('Preview uses the current parameter values.');
       }
     },
-    []
+    [handleClearChi2Scan]
   );
+
+  const handleOptimizeMapChange = useCallback((enabled: boolean) => {
+    handleClearChi2Scan();
+    setOptimizeMap(enabled);
+  }, [handleClearChi2Scan]);
 
   const handleFitRangeSecondsChange = useCallback((minSec: number, maxSec: number) => {
     setFitMinSeconds(Math.min(minSec, maxSec));
@@ -431,7 +438,17 @@ export default function App() {
           message.type === 'CHI2_SCAN_RESULT' ||
           message.type === 'CHI2_SCAN_CANCELLED'
         ) {
-          setScanResult(message.payload as Chi2ScanResult);
+          const result = message.payload as Chi2ScanResult;
+          const confidenceIntervals = result.status === 'complete'
+            ? Object.fromEntries(result.axes.map((axis, axisIndex) => [
+                axis.name,
+                Object.fromEntries(([1, 2, 3] as const).map((sigma) => [
+                  sigma,
+                  getChi2ScanConfidenceIntervals(result, sigma, axisIndex),
+                ])),
+              ]))
+            : undefined;
+          setScanResult({ ...result, confidenceIntervals });
           setIsScanning(false);
           worker.terminate();
           if (chi2ScanWorkerRef.current === worker) chi2ScanWorkerRef.current = null;
@@ -527,6 +544,8 @@ export default function App() {
       fitMinSeconds,
       fitMaxSeconds,
       viewOptions,
+      scanResult,
+      isScanning,
     }),
     [
       mode,
@@ -545,6 +564,8 @@ export default function App() {
       fitMinSeconds,
       fitMaxSeconds,
       viewOptions,
+      scanResult,
+      isScanning,
     ]
   );
 
@@ -578,7 +599,7 @@ export default function App() {
           ModelRegistry.listModels(),
           modelId
         );
-        if (loaded.modelId !== modelId) handleClearChi2Scan();
+        handleClearChi2Scan();
         if (loaded.mode) handleModeChange(loaded.mode);
         setModelId(loaded.modelId);
         if (loaded.unit) setUnit(loaded.unit);
@@ -716,7 +737,7 @@ export default function App() {
           autoFit={autoFit}
           onToggleAutoFit={setAutoFit}
           optimizeMap={optimizeMap}
-          onToggleOptimizeMap={setOptimizeMap}
+          onToggleOptimizeMap={handleOptimizeMapChange}
           isScanning={isScanning}
           scanEstimate={scanEstimate}
           scanProgress={scanProgress}

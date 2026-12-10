@@ -336,7 +336,7 @@ export const CentralPanel: React.FC<CentralPanelProps> = ({
         )}
 
         {mode === 'map' && effectiveTab === 'chi2-scan' && (
-          <div className="flex-1 min-h-[520px] flex flex-col gap-2 overflow-auto">
+          <div className="flex-1 min-h-[520px] flex flex-col gap-2 overflow-auto mb-2">
             {!scanResult ? (
               <div className="flex-1 min-h-[500px] flex flex-col items-center justify-center gap-2 text-center text-slate-600">
                 <strong className="text-[15px] text-slate-800">No χ² scan results yet</strong>
@@ -388,7 +388,9 @@ export const CentralPanel: React.FC<CentralPanelProps> = ({
 
                 <div className="grid grid-cols-1 xl:grid-cols-2 gap-x-4 gap-y-1 px-2 py-1.5 border border-slate-200 rounded-[3px] text-[11.5px] text-slate-700">
                   <span>Global minimum χ²: <strong className="font-mono-tabular text-slate-900">{scanResult.globalMinimum?.chi2.toPrecision(7) ?? '—'}</strong></span>
-                  <span>Confidence level: <strong className="text-slate-900">{scanResult.dimensions <= 3 ? `${confidenceSigma}σ (Δχ² = ${selectedConfidenceThreshold?.deltaChi2 ?? '—'})` : 'Not defined for scans above 3D'}</strong></span>
+                  <span>Confidence level: <strong className="text-slate-900">{selectedConfidenceThreshold
+                    ? `${confidenceSigma}σ (Δχ² = ${String(selectedConfidenceThreshold.deltaChi2)}, CL = ${(selectedConfidenceThreshold.confidenceLevel * 100).toFixed(2)}%)`
+                    : 'Unavailable for this scan dimension'}</strong></span>
                   <span className="xl:col-span-2">Global minimum coordinates: <strong className="font-mono-tabular text-slate-900">{formatMinimumCoordinates(scanResult.globalMinimum)}</strong></span>
                   {scanResult.status === 'cancelled' && (
                     <span className="xl:col-span-2 text-amber-700">

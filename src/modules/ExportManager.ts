@@ -1,6 +1,7 @@
 import {
   AnalysisConfigSnapshot,
   AnalysisMode,
+  Chi2ScanResult,
   ExportDataTarget,
   ExportFormat,
   FitResult,
@@ -32,6 +33,8 @@ export interface ExportContext {
   fitMinSeconds: number;
   fitMaxSeconds: number;
   viewOptions: PlotVisibilityOptions;
+  scanResult: Chi2ScanResult | null;
+  isScanning: boolean;
 }
 
 export interface ExportTargetMeta {
@@ -57,6 +60,11 @@ export const EXPORT_TARGETS: ExportTargetMeta[] = [
     label: 'Fit results',
     description: 'Parameter initial values, fitted values, uncertainties, fixed flags, χ², DOF, and matrices.',
     requiresModelEvaluation: true,
+  },
+  {
+    id: 'scan-results',
+    label: 'Export Scan Results',
+    description: 'All scan input parameters, summary intervals, and the complete χ² grid.',
   },
   {
     id: 'fitted-curve',
@@ -90,6 +98,23 @@ function toCsv(headers: string[], rows: (string | number | boolean | null | unde
   const headerLine = headers.map(escapeCsvCell).join(',');
   const bodyLines = rows.map((r) => r.map(escapeCsvCell).join(','));
   return [headerLine, ...bodyLines].join('\n');
+}
+
+function exportScanNumber(value: number): number | 'NaN' | 'Infinity' | '-Infinity' {
+  if (Number.isNaN(value)) return 'NaN';
+  if (value === Number.POSITIVE_INFINITY) return 'Infinity';
+  if (value === Number.NEGATIVE_INFINITY) return '-Infinity';
+  return value;
+}
+
+function scanCoordinates(gridIndex: number, gridShape: number[]): number[] {
+  const coordinates = new Array<number>(gridShape.length);
+  let remainder = gridIndex;
+  for (let dimension = gridShape.length - 1; dimension >= 0; dimension--) {
+    coordinates[dimension] = remainder % gridShape[dimension];
+    remainder = Math.floor(remainder / gridShape[dimension]);
+  }
+  return coordinates;
 }
 
 export const ExportManager = {
@@ -414,6 +439,241 @@ export const ExportManager = {
       return {
         content: toCsv(headers, csvRows),
         fileName: `${baseName}_fit_results_${ctx.model.id}.${ext}`,
+        mimeType,
+      };
+    }
+
+    if (target === 'scan-results') {
+      const scanResult = ctx.scanResult;
+      if (!scanResult) {
+        return {
+          content: '',
+          fileName: `${baseName}_scan_results.${ext}`,
+          mimeType,
+        };
+      }
+
+      const inputParameters = scanResult.inputParameters ?? ctx.parameters;
+      const scanParameters = scanResult.axes.map((axis) => {
+        const parameter = inputParameters.find((entry) => entry.name === axis.name);
+        return {
+          name: axis.name,
+          label: axis.label,
+          kind: axis.kind,
+          unit: axis.unit,
+          min: parameter?.min ?? null,
+          max: parameter?.max ?? null,
+          scanStep: parameter?.scanStep ?? null,
+          values: axis.values,
+        };
+      });
+      const optimizedNames = Object.keys(scanResult.optimizedValues ?? {});
+      const confidenceSummary = scanResult.axes.map((axis) => ({
+        name: axis.name,
+        label: axis.label,
+        unit: axis.unit,
+        bestValue: scanResult.globalMinimum?.parameterValues[axis.name] ?? null,
+        confidenceIntervals: scanResult.confidenceThresholds.map((threshold) => ({
+          sigma: threshold.sigma,
+          deltaChi2: threshold.deltaChi2,
+          confidenceLevel: threshold.confidenceLevel,
+          intervals: scanResult.confidenceIntervals?.[axis.name]?.[threshold.sigma] ?? [],
+        })),
+      }));
+
+      if (format === 'json') {
+        const payload = {
+          exportType: 'scan-results',
+          exportedAt: new Date().toISOString(),
+          fileName: ctx.rawDataset.fileName,
+          inputParameters: inputParameters.map((parameter) => ({
+            ...parameter,
+            fixed: !parameter.fit,
+          })),
+          scanResults: {
+            mode: scanResult.mode,
+            dimensions: scanResult.dimensions,
+            gridShape: scanResult.gridShape,
+            gridOrdering: 'Row-major; the last scan axis changes fastest.',
+            deltaChi2Reference: 'globalMinimum.chi2',
+            axes: scanParameters,
+            summaryTable: {
+              confidenceThresholds: scanResult.confidenceThresholds,
+              parameters: confidenceSummary,
+            },
+            chi2: Array.from(scanResult.chi2, exportScanNumber),
+            deltaChi2: Array.from(scanResult.deltaChi2, exportScanNumber),
+            globalMinimum: scanResult.globalMinimum
+              ? {
+                  ...scanResult.globalMinimum,
+                  chi2: exportScanNumber(scanResult.globalMinimum.chi2),
+                }
+              : null,
+            optimizedValues: scanResult.optimizedValues
+              ? Object.fromEntries(
+                  Object.entries(scanResult.optimizedValues).map(([name, values]) => [
+                    name,
+                    Array.from(values, exportScanNumber),
+                  ])
+                )
+              : null,
+            totalGridPoints: scanResult.totalGridPoints,
+            totalEvaluations: scanResult.totalEvaluations,
+            completedEvaluations: scanResult.completedEvaluations,
+            status: scanResult.status,
+          },
+        };
+        return {
+          content: JSON.stringify(payload, null, 2),
+          fileName: `${baseName}_scan_results.${ext}`,
+          mimeType,
+        };
+      }
+
+      const csvSections: string[] = [];
+      const appendSectionTable = (
+        title: string,
+        sectionHeaders: string[],
+        sectionRows: (string | number | boolean | null | undefined)[][]
+      ) => {
+        if (csvSections.length > 0) csvSections.push('');
+        csvSections.push(escapeCsvCell(title));
+        csvSections.push(toCsv(sectionHeaders, sectionRows));
+      };
+
+      appendSectionTable(
+        'Input Parameters',
+        ['Name', 'Label', 'Kind', 'Unit', 'InitialValue', 'Value', 'Min', 'Max', 'Fit', 'Fixed', 'Scan', 'ScanStep', 'Delta'],
+        inputParameters.map((parameter) => [
+          parameter.name,
+          parameter.label,
+          parameter.kind,
+          parameter.unit,
+          parameter.initialValue,
+          parameter.value,
+          parameter.min,
+          parameter.max,
+          parameter.fit,
+          !parameter.fit,
+          parameter.scan,
+          parameter.scanStep,
+          parameter.delta ?? null,
+        ])
+      );
+
+      appendSectionTable(
+        'Scan Results — Summary Table',
+        [
+          'Parameter',
+          'Label',
+          'Unit',
+          'BestValue',
+          ...scanResult.confidenceThresholds.flatMap((threshold) => [
+            `${threshold.sigma}SigmaDeltaChi2`,
+            `${threshold.sigma}SigmaConfidenceLevel`,
+            `${threshold.sigma}SigmaIntervals`,
+          ]),
+        ],
+        confidenceSummary.map((summary) => [
+          summary.name,
+          summary.label,
+          summary.unit,
+          summary.bestValue,
+          ...summary.confidenceIntervals.flatMap((entry) => [
+            entry.deltaChi2,
+            entry.confidenceLevel,
+            JSON.stringify(entry.intervals),
+          ]),
+        ])
+      );
+
+      const metadataHeaders = [
+        'ScanMode',
+        'Dimensions',
+        'GridShape',
+        'GridOrdering',
+        'DeltaChi2Reference',
+        'ScanStatus',
+        'TotalGridPoints',
+        'TotalEvaluations',
+        'CompletedEvaluations',
+        'GlobalMinimumChi2',
+        'GlobalMinimumGridIndex',
+      ];
+      const metadataValues: (string | number | null)[] = [
+        scanResult.mode,
+        scanResult.dimensions,
+        JSON.stringify(scanResult.gridShape),
+        'Row-major; the last scan axis changes fastest.',
+        'GlobalMinimumChi2',
+        scanResult.status,
+        scanResult.totalGridPoints,
+        scanResult.totalEvaluations,
+        scanResult.completedEvaluations,
+        scanResult.globalMinimum ? exportScanNumber(scanResult.globalMinimum.chi2) : null,
+        scanResult.globalMinimum?.gridIndex ?? null,
+      ];
+      scanResult.confidenceThresholds.forEach((threshold) => {
+        metadataHeaders.push(`Confidence${threshold.sigma}SigmaDeltaChi2`);
+        metadataValues.push(threshold.deltaChi2);
+        metadataHeaders.push(`Confidence${threshold.sigma}SigmaLevel`);
+        metadataValues.push(threshold.confidenceLevel);
+      });
+      scanParameters.forEach((axis, index) => {
+        metadataHeaders.push(
+          `Axis${index + 1}Name`,
+          `Axis${index + 1}Label`,
+          `Axis${index + 1}Kind`,
+          `Axis${index + 1}Unit`
+        );
+        metadataValues.push(axis.name, axis.label, axis.kind, axis.unit);
+        metadataHeaders.push(
+          `Axis${index + 1}RangeMin [${axis.unit}]`,
+          `Axis${index + 1}RangeMax [${axis.unit}]`,
+          `Axis${index + 1}ScanStep [${axis.unit}]`
+        );
+        metadataValues.push(axis.min, axis.max, axis.scanStep);
+        if (scanResult.globalMinimum) {
+          metadataHeaders.push(`GlobalMinimum:${axis.name} [${axis.unit}]`);
+          metadataValues.push(scanResult.globalMinimum.parameterValues[axis.name] ?? null);
+        }
+      });
+      optimizedNames.forEach((name) => {
+        metadataHeaders.push(`GlobalMinimumOptimized:${name}`);
+        metadataValues.push(scanResult.globalMinimum?.optimizedValues?.[name] ?? null);
+      });
+
+      const coordinateHeaders = scanParameters.map((axis) => `${axis.name} [${axis.unit}]`);
+      const nuisanceHeaders = optimizedNames.map((name) => `Optimized:${name}`);
+      const headers = [
+        'GridIndex',
+        ...metadataHeaders,
+        ...coordinateHeaders,
+        'Chi2',
+        'DeltaChi2',
+        ...nuisanceHeaders,
+      ];
+      const rows = Array.from({ length: scanResult.totalGridPoints }, (_, gridIndex) => {
+        const coordinates = scanCoordinates(gridIndex, scanResult.gridShape);
+        return [
+          gridIndex,
+          ...metadataValues,
+          ...coordinates.map((coordinate, dimension) =>
+            scanResult.axes[dimension].values[coordinate]
+          ),
+          exportScanNumber(scanResult.chi2[gridIndex]),
+          exportScanNumber(scanResult.deltaChi2[gridIndex]),
+          ...optimizedNames.map((name) =>
+            exportScanNumber(scanResult.optimizedValues![name][gridIndex])
+          ),
+        ];
+      });
+      csvSections.push('');
+      csvSections.push('Scan Results — Grid Data');
+      csvSections.push(toCsv(headers, rows));
+      return {
+        content: csvSections.join('\n'),
+        fileName: `${baseName}_scan_results.${ext}`,
         mimeType,
       };
     }

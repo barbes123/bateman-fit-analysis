@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Chi2ScanResult } from '../types/analysis';
+import { chiSquareConfidenceLevel } from './Chi2Confidence';
 import {
   buildChi2Scan1DFigure,
   buildChi2Scan2DFigure,
@@ -33,7 +34,7 @@ function result(dimensions: number, gridShape: number[]): Chi2ScanResult {
         axis.values[index === 0 && dimensions === 1 ? global : 0],
       ])),
     },
-    confidenceThresholds: dimensions === 1
+    confidenceThresholds: (dimensions === 1
       ? [
           { sigma: 1, deltaChi2: 1 },
           { sigma: 2, deltaChi2: 4 },
@@ -49,7 +50,11 @@ function result(dimensions: number, gridShape: number[]): Chi2ScanResult {
             { sigma: 1, deltaChi2: 3.53 },
             { sigma: 2, deltaChi2: 8.02 },
             { sigma: 3, deltaChi2: 14.16 },
-          ],
+        ]).map((threshold) => ({
+          ...threshold,
+          sigma: threshold.sigma as 1 | 2 | 3,
+          confidenceLevel: chiSquareConfidenceLevel(threshold.deltaChi2, dimensions),
+        })),
     totalGridPoints: total, totalEvaluations: total,
     completedEvaluations: total, status: 'complete',
   };

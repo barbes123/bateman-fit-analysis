@@ -15,6 +15,7 @@ import {
   TimeUnitId,
 } from '../types/analysis';
 import { UnitManager } from '../modules/UnitManager';
+import { getChi2ScanConfidenceIntervals } from '../modules/PlotManager';
 import { PanelSection } from './PanelSection';
 
 interface RightPanelProps {
@@ -61,6 +62,20 @@ function formatUncertainty(val: number): string {
   return `± ${val.toFixed(3)}`;
 }
 
+function formatScanInterval(
+  intervals: ReturnType<typeof getChi2ScanConfidenceIntervals>
+): string {
+  if (intervals.length === 0) return 'Unavailable';
+  return intervals.map((interval) => {
+    const min = formatFitValue(interval.min);
+    const max = formatFitValue(interval.max);
+    if (interval.lowerAtBoundary && interval.upperAtBoundary) return `≥ ${min}, ≤ ${max}`;
+    if (interval.lowerAtBoundary) return `≤ ${max}`;
+    if (interval.upperAtBoundary) return `≥ ${min}`;
+    return `[${min}, ${max}]`;
+  }).join(' ∪ ');
+}
+
 const LineSwatch: React.FC<{ color: string; dash: string }> = ({ color, dash }) => {
   const strokeDasharray =
     dash === 'dash' ? '5 3' : dash === 'dot' ? '2 3' : dash === 'dashdot' ? '6 2 2 2' : undefined;
@@ -105,6 +120,16 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   onOpenTab,
 }) => {
   const unitSymbol = UnitManager.getSymbol(unit);
+  const scanIntervals = React.useMemo(
+    () => {
+      if (!scanResult) return null;
+      return scanResult.axes.map((axis, axisIndex) => ([1, 2, 3] as const).map((sigma) =>
+        scanResult.confidenceIntervals?.[axis.name]?.[sigma]
+          ?? getChi2ScanConfidenceIntervals(scanResult, sigma, axisIndex)
+      ));
+    },
+    [scanResult]
+  );
 
   // Drain mode: experimental histogram statistics & visualization options only
   if (mode === 'drain') {
@@ -324,6 +349,78 @@ export const RightPanel: React.FC<RightPanelProps> = ({
                 : '—'}
             </dd>
           </dl>
+        </PanelSection>
+
+        {/* <PanelSection title="Scan Results" bodyClassName="p-2"> */}
+        <PanelSection title="Scan Results" bodyClassName="px-2 pt-2 pb-4">
+          {isScanning ? (
+            <p aria-live="polite" className="text-[11.5px] text-blue-700">Scanning parameter space… Results will appear when the scan completes.</p>
+          ) : !scanResult ? (
+            <p className="text-[11.5px] text-slate-500">
+              {scanError || scanEstimate.error || 'Run a scan to see best values and confidence intervals.'}
+            </p>
+          ) : scanResult.status !== 'complete' || !scanResult.globalMinimum ? (
+            <p className="text-[11.5px] text-amber-700">
+              {scanResult.status === 'cancelled'
+                ? 'Results are unavailable because the scan did not complete.'
+                : 'No finite global minimum is available for this scan.'}
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-[10.5px]">
+                <thead>
+                  <tr className="bg-[#eef3f8] text-slate-700 border-b border-slate-300">
+                    <th scope="col" className="py-1 px-1 text-left font-semibold">Parameter</th>
+                    <th scope="col" className="py-1 px-1 text-right font-semibold whitespace-nowrap">Best value</th>
+                    {([1, 2, 3] as const).map((sigma) => {
+                      const threshold = scanResult.confidenceThresholds.find((entry) => entry.sigma === sigma);
+                      return (
+                        <th key={sigma} scope="col" className="py-1 px-1 text-center font-semibold whitespace-nowrap">
+                          <div>{sigma}σ</div>
+                          <div className="font-normal text-[9px] leading-tight text-slate-600">
+                            Δχ² = {threshold ? String(threshold.deltaChi2) : '—'}
+                          </div>
+                          <div className="font-normal text-[9px] leading-tight text-slate-600">
+                            {threshold ? `${(threshold.confidenceLevel * 100).toFixed(2)}%` : '—'}
+                          </div>
+                        </th>
+                      );
+                    })}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {scanResult.axes.map((axis, axisIndex) => {
+                    const rawBestValue = scanResult.globalMinimum?.parameterValues[axis.name];
+                    const bestValue = rawBestValue === undefined
+                      ? '—'
+                      : formatFitValue(axis.kind === 'time' ? UnitManager.fromSeconds(rawBestValue, unit) : rawBestValue);
+                    const label = axis.kind === 'time'
+                      ? UnitManager.formatParameterLabel(axis.label, axis.kind, unit)
+                      : `${axis.label} [${axis.unit}]`;
+                    return (
+                      <tr key={axis.name} className="hover:bg-slate-50">
+                        <th scope="row" className="py-1 px-1 pb-4 text-left text-slate-800 font-medium whitespace-nowrap">{label}</th>
+                        <td className="py-1 px-1 text-right font-mono-tabular font-medium text-slate-900 whitespace-nowrap">{bestValue}</td>
+                        {([1, 2, 3] as const).map((sigma) => {
+                          const sigmaIndex = sigma - 1;
+                          const intervals = (scanIntervals?.[axisIndex]?.[sigmaIndex] ?? []).map((interval) => ({
+                            ...interval,
+                            min: axis.kind === 'time' ? UnitManager.fromSeconds(interval.min, unit) : interval.min,
+                            max: axis.kind === 'time' ? UnitManager.fromSeconds(interval.max, unit) : interval.max,
+                          }));
+                          return (
+                            <td key={sigma} className="py-1 px-1 text-right font-mono-tabular text-slate-700 whitespace-nowrap">
+                              {formatScanInterval(intervals)}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </PanelSection>
       </aside>
     );
